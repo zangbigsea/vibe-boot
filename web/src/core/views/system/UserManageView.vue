@@ -1,0 +1,229 @@
+<template>
+  <div class="page-card">
+    <div class="filter-bar">
+      <el-input
+        v-model="query.keyword"
+        placeholder="搜索用户名或昵称"
+        clearable
+        style="width: 220px"
+        @keyup.enter="loadData"
+      />
+      <el-select v-model="query.status" placeholder="状态" clearable style="width: 140px">
+        <el-option label="启用" value="ACTIVE" />
+        <el-option label="停用" value="DISABLED" />
+      </el-select>
+      <el-button type="primary" @click="loadData">查询</el-button>
+      <el-button v-perm="'system:user:create'" type="success" @click="openCreate">
+        新增用户
+      </el-button>
+    </div>
+
+    <el-table :data="rows" v-loading="loading" border stripe>
+      <el-table-column prop="id" label="ID" width="70" />
+      <el-table-column prop="username" label="用户名" width="130" />
+      <el-table-column prop="nickname" label="昵称" width="140" />
+      <el-table-column label="所属部门" width="140">
+        <template #default="{ row }">
+          {{ deptNameMap[row.deptId] || row.deptId }}
+        </template>
+      </el-table-column>
+      <el-table-column label="角色" min-width="160">
+        <template #default="{ row }">
+          <el-tag v-for="r in row.roleNames" :key="r" size="small" style="margin-right: 6px">
+            {{ r }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">
+          <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
+            {{ row.status === 'ACTIVE' ? '启用' : '停用' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="160" fixed="right">
+        <template #default="{ row }">
+          <el-button v-perm="'system:user:update'" link type="primary" @click="openEdit(row)">
+            编辑
+          </el-button>
+          <el-popconfirm
+            v-if="row.username !== 'admin'"
+            title="确定删除该用户？"
+            @confirm="handleDelete(row.id)"
+          >
+            <template #reference>
+              <el-button v-perm="'system:user:delete'" link type="danger">删除</el-button>
+            </template>
+          </el-popconfirm>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <div class="pagination-bar">
+      <el-pagination
+        v-model:current-page="query.page"
+        v-model:page-size="query.size"
+        :total="total"
+        layout="total, prev, pager, next"
+        @current-change="loadData"
+      />
+    </div>
+
+    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑用户' : '新增用户'" width="500px">
+      <el-form :model="form" label-width="90px">
+        <el-form-item label="用户名" required>
+          <el-input v-model="form.username" :disabled="Boolean(editingId)" />
+        </el-form-item>
+        <el-form-item v-if="!editingId" label="初始密码" required>
+          <el-input v-model="form.password" type="password" show-password />
+        </el-form-item>
+        <el-form-item label="昵称" required>
+          <el-input v-model="form.nickname" />
+        </el-form-item>
+        <el-form-item label="所属部门" required>
+          <el-select v-model="form.deptId" style="width: 100%">
+            <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="分配角色">
+          <el-select v-model="form.roleIds" multiple style="width: 100%">
+            <el-option v-for="r in roles" :key="r.id" :label="r.name" :value="r.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-radio-group v-model="form.status">
+            <el-radio value="ACTIVE">启用</el-radio>
+            <el-radio value="DISABLED">停用</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="saveUser">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * 系统用户管理页面：支持用户分页检索、新增、编辑、部门及角色分配与逻辑删除。
+ */
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { systemApi, type SysDept, type SysRole, type SysUser } from '../../api/system'
+
+const loading = ref(false)
+const saving = ref(false)
+const rows = ref<SysUser[]>([])
+const total = ref(0)
+const depts = ref<SysDept[]>([])
+const roles = ref<SysRole[]>([])
+
+const query = reactive({ page: 1, size: 10, keyword: '', status: '' })
+const dialogVisible = ref(false)
+const editingId = ref<number | null>(null)
+const form = reactive({
+  username: '',
+  password: '',
+  nickname: '',
+  deptId: 1,
+  roleIds: [] as number[],
+  status: 'ACTIVE'
+})
+
+/** 部门 ID 到部门名称的映射表，用于列表回显 */
+const deptNameMap = computed(() => {
+  const map: Record<number, string> = {}
+  depts.value.forEach((d) => {
+    map[d.id] = d.name
+  })
+  return map
+})
+
+/** 分页加载用户列表 */
+async function loadData() {
+  loading.value = true
+  try {
+    const res = await systemApi.listUsers({
+      page: query.page,
+      size: query.size,
+      keyword: query.keyword || undefined,
+      status: query.status || undefined
+    })
+    rows.value = res.records
+    total.value = res.total
+  } finally {
+    loading.value = false
+  }
+}
+
+/** 加载部门与角色下拉选项元数据 */
+async function loadMeta() {
+  const [deptList, roleList] = await Promise.all([systemApi.listDepts(), systemApi.listRoles()])
+  depts.value = deptList
+  roles.value = roleList
+}
+
+/** 打开新增用户弹窗 */
+function openCreate() {
+  editingId.value = null
+  Object.assign(form, {
+    username: '',
+    password: '',
+    nickname: '',
+    deptId: depts.value[0]?.id || 1,
+    roleIds: [],
+    status: 'ACTIVE'
+  })
+  dialogVisible.value = true
+}
+
+/** 打开编辑用户弹窗并回填原数据 */
+function openEdit(row: SysUser) {
+  editingId.value = row.id
+  Object.assign(form, {
+    username: row.username,
+    password: '',
+    nickname: row.nickname,
+    deptId: row.deptId,
+    roleIds: [...row.roleIds],
+    status: row.status
+  })
+  dialogVisible.value = true
+}
+
+/** 提交新增或更新用户表单 */
+async function saveUser() {
+  saving.value = true
+  try {
+    if (editingId.value) {
+      await systemApi.updateUser(editingId.value, {
+        nickname: form.nickname,
+        deptId: form.deptId,
+        roleIds: form.roleIds,
+        status: form.status
+      })
+    } else {
+      await systemApi.createUser({ ...form })
+    }
+    ElMessage.success('保存成功')
+    dialogVisible.value = false
+    await loadData()
+  } finally {
+    saving.value = false
+  }
+}
+
+/** 删除指定用户 */
+async function handleDelete(id: number) {
+  await systemApi.deleteUser(id)
+  ElMessage.success('已删除')
+  await loadData()
+}
+
+onMounted(async () => {
+  await loadMeta()
+  await loadData()
+})
+</script>

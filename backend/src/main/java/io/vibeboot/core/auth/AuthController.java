@@ -1,0 +1,200 @@
+package io.vibeboot.core.auth;
+
+import cn.dev33.satoken.stp.StpUtil;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.vibeboot.core.common.BizException;
+import io.vibeboot.core.common.ErrorCode;
+import io.vibeboot.core.common.R;
+import io.vibeboot.core.system.entity.SysMenu;
+import io.vibeboot.core.system.entity.SysUser;
+import io.vibeboot.core.system.repository.SysMenuRepository;
+import io.vibeboot.core.system.repository.SysUserRepository;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+
+/**
+ * 认证与会话管理控制器，负责登录、登出及获取当前用户信息与动态菜单树。
+ */
+@RestController
+@RequestMapping("/api/auth")
+@RequiredArgsConstructor
+@Tag(name = "认证管理", description = "登录、登出与当前用户会话信息")
+public class AuthController {
+
+    private final SysUserRepository userRepository;
+    private final SysMenuRepository menuRepository;
+    private final CurrentUserService currentUserService;
+    private final PasswordEncoder passwordEncoder;
+
+    /**
+     * 账号密码登录接口，校验通过后签发 Sa-Token 会话令牌。
+     *
+     * @param req 登录请求参数
+     * @return 令牌与用户摘要信息
+     */
+    @Anonymous
+    @PostMapping("/login")
+    @Operation(summary = "账号密码登录")
+    public R<LoginVO> login(@Valid @RequestBody LoginRequest req) {
+        SysUser user = userRepository.findWithRolesByUsername(req.username().trim())
+                .orElseThrow(() -> new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误"));
+        if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "当前账号已被停用");
+        }
+        if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {
+            throw new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误");
+        }
+        StpUtil.login(user.getId());
+        String token = StpUtil.getTokenValue();
+        CurrentUser currentUser = currentUserService.loadByUserId(user.getId());
+        return R.ok(new LoginVO(token, currentUser.userId(), currentUser.username(), currentUser.nickname()));
+    }
+
+    /**
+     * 退出当前登录会话。
+     *
+     * @return 空成功响应
+     */
+    @PostMapping("/logout")
+    @Operation(summary = "退出登录")
+    public R<Void> logout() {
+        StpUtil.logout();
+        return R.ok();
+    }
+
+    /**
+     * 获取当前登录用户的资料、角色、权限码及可见菜单树。
+     *
+     * @return 当前用户详情与菜单树
+     */
+    @GetMapping("/me")
+    @Operation(summary = "获取当前登录用户信息与菜单树")
+    public R<UserProfileVO> me() {
+        CurrentUser user = currentUserService.getCurrentUser();
+        List<MenuNodeVO> menus = buildVisibleMenuTree(user);
+        return R.ok(new UserProfileVO(
+                user.userId(),
+                user.username(),
+                user.nickname(),
+                user.deptId(),
+                user.dataScope().name(),
+                user.roleCodes(),
+                user.permissions(),
+                menus
+        ));
+    }
+
+    /**
+     * 根据当前用户权限构建侧边栏可见菜单树。
+     *
+     * @param user 当前登录用户上下文
+     * @return 树形菜单列表
+     */
+    private List<MenuNodeVO> buildVisibleMenuTree(CurrentUser user) {
+        List<SysMenu> allMenus = menuRepository.findAllByOrderByOrderNoAscIdAsc().stream()
+                .filter(m -> Boolean.TRUE.equals(m.getVisible()))
+                .filter(m -> "DIR".equals(m.getType()) || "MENU".equals(m.getType()))
+                .toList();
+
+        Map<Long, List<SysMenu>> childrenMap = new HashMap<>();
+        for (SysMenu menu : allMenus) {
+            childrenMap.computeIfAbsent(menu.getParentId(), k -> new ArrayList<>()).add(menu);
+        }
+        return filterAndBuild(0L, childrenMap, user);
+    }
+
+    /**
+     * 递归过滤无权限菜单与空目录并组装视图节点。
+     *
+     * @param parentId    父节点 ID
+     * @param childrenMap 父子菜单映射表
+     * @param user        当前用户上下文
+     * @return 过滤后的子菜单列表
+     */
+    private List<MenuNodeVO> filterAndBuild(Long parentId, Map<Long, List<SysMenu>> childrenMap, CurrentUser user) {
+        List<SysMenu> nodes = childrenMap.getOrDefault(parentId, List.of());
+        List<MenuNodeVO> result = new ArrayList<>();
+        for (SysMenu node : nodes) {
+            List<MenuNodeVO> children = filterAndBuild(node.getId(), childrenMap, user);
+            if ("DIR".equals(node.getType())) {
+                if (!children.isEmpty()) {
+                    result.add(toVO(node, children));
+                }
+            } else {
+                boolean allowed = user.isSuperAdmin()
+                        || node.getPermCode() == null
+                        || node.getPermCode().isBlank()
+                        || user.permissions().contains(node.getPermCode());
+                if (allowed) {
+                    result.add(toVO(node, children));
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 将菜单实体转换为前端展示节点。
+     *
+     * @param m        菜单实体
+     * @param children 子节点列表
+     * @return 菜单树节点视图对象
+     */
+    private MenuNodeVO toVO(SysMenu m, List<MenuNodeVO> children) {
+        return new MenuNodeVO(
+                m.getId(),
+                m.getCode(),
+                m.getTitle(),
+                m.getType(),
+                m.getRoutePath(),
+                m.getComponent(),
+                m.getIcon(),
+                m.getOrderNo(),
+                children
+        );
+    }
+
+    /** 登录请求参数 */
+    public record LoginRequest(
+            @NotBlank(message = "用户名不能为空") String username,
+            @NotBlank(message = "密码不能为空") String password
+    ) {
+    }
+
+    /** 登录响应结果 */
+    public record LoginVO(String token, Long userId, String username, String nickname) {
+    }
+
+    /** 前端动态菜单树节点 */
+    public record MenuNodeVO(
+            Long id,
+            String code,
+            String title,
+            String type,
+            String routePath,
+            String component,
+            String icon,
+            Integer orderNo,
+            List<MenuNodeVO> children
+    ) {
+    }
+
+    /** 当前登录用户完整信息 */
+    public record UserProfileVO(
+            Long userId,
+            String username,
+            String nickname,
+            Long deptId,
+            String dataScope,
+            Set<String> roles,
+            Set<String> permissions,
+            List<MenuNodeVO> menus
+    ) {
+    }
+}

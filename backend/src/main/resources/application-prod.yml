@@ -1,0 +1,27 @@
+# VibeBoot 生产环境配置模板（默认适配 MySQL 8，可通过环境变量覆盖连接信息）
+# 启动示例：java -jar vibe-boot.jar --spring.profiles.active=prod
+spring:
+  datasource:
+    # 生产数据库连接串（支持通过环境变量 DB_URL 覆盖为 MySQL 或 PostgreSQL）
+    url: ${DB_URL:jdbc:mysql://localhost:3306/vibeboot?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    # JDBC 驱动类名
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+    # 数据库用户名
+    username: ${DB_USER:root}
+    # 数据库密码
+    password: ${DB_PASSWORD:123456}
+  h2:
+    console:
+      # 生产环境强制关闭 H2 Web 控制台
+      enabled: false
+  jpa:
+    hibernate:
+      # 生产环境严格校验表结构与实体映射一致
+      ddl-auto: validate
+    # 生产环境关闭 SQL 控制台打印
+    show-sql: false
+# 如需启用 Redis 分布式缓存/会话，可引入 spring-boot-starter-data-redis 后取消下方注释：
+#  data:
+#    redis:
+#      host: ${REDIS_HOST:localhost}
+#      port: ${REDIS_PORT:6379}

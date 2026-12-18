@@ -1,0 +1,67 @@
+# VibeBoot 默认零配置开发环境配置文件（本地无需安装 MySQL/Redis 即可启动）
+server:
+  # 后端服务监听端口
+  port: 8080
+
+spring:
+  application:
+    # 应用名称
+    name: vibe-boot
+  datasource:
+    # 默认使用本地持久化 H2 数据库（开启 MySQL 兼容模式与小写表名）
+    url: jdbc:h2:file:./.data/vibeboot;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  h2:
+    console:
+      # 开发期开启 H2 Web 控制台便于排查数据（生产环境需关闭）
+      enabled: true
+      path: /h2-console
+  jpa:
+    # 关闭 Open Session In View，避免长事务与隐式懒加载查询
+    open-in-view: false
+    hibernate:
+      # 严格校验 JPA 实体与 Flyway 表结构一致性，禁止 Hibernate 自动改表
+      ddl-auto: validate
+    properties:
+      hibernate:
+        # 控制台格式化输出 SQL 便于调试
+        format_sql: true
+  flyway:
+    # 启用 Flyway 自动执行数据库版本迁移脚本
+    enabled: true
+    locations: classpath:db/migration
+  cache:
+    # 本地开发使用 Caffeine 内存缓存，零外部中间件依赖
+    type: caffeine
+    caffeine:
+      spec: maximumSize=1000,expireAfterWrite=10m
+
+# Sa-Token 权限认证框架配置
+sa-token:
+  # 请求头中携带令牌的 Header 名称
+  token-name: Authorization
+  # 令牌前缀（标准 Bearer 格式）
+  token-prefix: Bearer
+  # 令牌有效期（单位：秒，86400 表示 24 小时）
+  timeout: 86400
+  # 最低活跃频率（-1 表示不限制）
+  active-timeout: -1
+  # 允许同一账号多端并发登录
+  is-concurrent: true
+  # 多端登录时不共用同一个 Token
+  is-share: false
+  # 关闭 Sa-Token 控制台冗余调试日志
+  is-log: false
+  # 关闭启动字符画输出
+  is-print: false
+
+# SpringDoc OpenAPI / Swagger 文档配置
+springdoc:
+  api-docs:
+    # OpenAPI 3 JSON 描述文件地址（供 sync-api.ps1 生成前端 TS 类型）
+    path: /v3/api-docs
+  swagger-ui:
+    # 在线接口文档页面地址
+    path: /swagger-ui.html

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibeboot.io/schemas/dashboard.schema.json",
+  "title": "VibeBoot Declarative Dashboard & Report Schema",
+  "description": "Schema for declarative BI dashboards and reports (*.dashboard.json) rendered by Phase 2 DashboardRenderer.",
+  "type": "object",
+  "required": ["code", "title", "permission", "widgets"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "permission": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+:[a-z0-9_]+:[a-z0-9_]+$"
+    },
+    "menu": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parent": { "type": "string" },
+        "icon": { "type": "string" },
+        "order": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "globalFilters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["field", "label", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "field": { "type": "string" },
+          "label": { "type": "string" },
+          "type": { "type": "string", "enum": ["text", "select", "date_range"] },
+          "dictType": { "type": "string" },
+          "defaultPreset": { "type": "string", "enum": ["today", "last_7_days", "last_30_days", "last_90_days", "this_month", "this_year"] }
+        }
+      }
+    },
+    "widgets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "title", "grid", "dataset"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+          "type": { "type": "string", "enum": ["kpi", "line", "bar", "pie", "table"] },
+          "title": { "type": "string" },
+          "grid": {
+            "type": "object",
+            "required": ["colSpan"],
+            "additionalProperties": false,
+            "properties": {
+              "colSpan": { "type": "integer", "minimum": 1, "maximum": 12 }
+            }
+          },
+          "dataset": { "type": "string" },
+          "metric": { "type": "string" },
+          "dimension": { "type": "string" },
+          "xAxis": { "type": "string" },
+          "series": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "columns": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "exportable": { "type": "boolean", "default": false }
+        }
+      }
+    }
+  }
+}

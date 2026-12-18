@@ -1,0 +1,26 @@
+# Build outputs
+target/
+backend/target/
+web/dist/
+web/dist-ssr/
+
+# Local runtime data & logs
+.data/
+backend/.data/
+*.log
+logs/
+
+# Node dependencies
+node_modules/
+web/node_modules/
+
+# Environment & IDE
+.env
+.env.local
+.env.*.local
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+

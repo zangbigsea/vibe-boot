@@ -1,0 +1,87 @@
+# VibeBoot AI 协作规范 (AGENTS.md)
+
+本文件是所有 AI 编码助手（Antigravity / Cursor / Claude Code / Codex 等）在本仓库工作的**最高执行准则**。
+
+---
+
+## 1. 铁律与目录边界
+
+1. **禁止修改冻结底座**：
+   - `backend/src/main/java/io/vibeboot/core/**`（包含 `common`、`auth`、`system`）
+   - `web/src/core/**`
+   - `backend/src/main/resources/db/migration/V1__core_init.sql`
+   - 正常新增业务模块时，**绝不要修改上述底座文件**。底座已提供登录、RBAC、数据权限、字典、审计日志、自动菜单注册和动态路由解析。
+2. **业务唯一可写区域**：
+   - 后端：`backend/src/main/java/io/vibeboot/modules/<biz>/`
+   - 数据库迁移：`backend/src/main/resources/db/migration/V<N>__<desc>.sql`（只新增递增版本文件，禁止修改已存在的历史迁移脚本）
+   - 前端：`web/src/modules/<biz>/`
+3. **禁止跨模块直接耦合**：
+   - `modules/foo` 禁止直接 import `modules/bar` 内的类（ArchUnit 会直接报错）。
+4. **每个动作必须可验证**：
+   - 完成改动后，必须运行 `.\scripts\verify.ps1`（若 Windows 策略受限则用 `powershell -ExecutionPolicy Bypass -File .\scripts\verify.ps1`）直到全部通过。
+
+---
+
+## 2. 后端新增业务切片规范（4 文件垂直切片）
+
+所有新业务严格参照黄金范例 `backend/src/main/java/io/vibeboot/modules/sample/`，在 `io.vibeboot.modules.<biz>` 包下只创建 4 个核心文件（不要额外拆出无意义的 `Service` + `ServiceImpl` 双层）：
+
+1. **`<Biz>Entity.java`**：
+   - 若需要按部门/个人隔离数据，继承 `DataScopedEntity`；否则继承 `BaseEntity`。
+   - 实体类使用 Lombok `@Getter @Setter`（**禁止在 JPA Entity 上使用 `@Data`**，防止 `equals/hashCode/toString` 引发懒加载或栈溢出）。
+   - 类上必须加 `@SQLRestriction("deleted = false")` 以启用逻辑删除过滤。
+   - 使用 `@Schema(description = "...")` 与 Jakarta Validation 注解（`@NotBlank`, `@NotNull`, `@DecimalMin` 等）。
+2. **`<Biz>Repository.java`**：
+   - 接口继承 `JpaRepository<XxxEntity, Long>, JpaSpecificationExecutor<XxxEntity>`。
+3. **`<Biz>Controller.java`**：
+   - 使用 `@RestController`、`@RequestMapping("/api/<biz>/<resources>")`、`@RequiredArgsConstructor`。
+   - **所有 HTTP 接口方法必须显式标注 `@SaCheckPermission("...")`、`@SaCheckRole("...")` 或 `@Anonymous`**（ArchUnit 强制校验）。
+   - **所有接口必须返回 `R<T>`（或文件下载返回 `ResponseEntity<?>`）**（ArchUnit 强制校验）。
+   - 查询列表时通过 `dataScopeSpecs.forCurrentUser()` 叠加行级数据权限；查单条/改/删前调用 `dataScopeSpecs.assertAccessible(entity)`。
+   - 写操作（新增/修改/删除）加上 `@AuditLog("动作描述")`。
+4. **`<Biz>ModuleSpec.java`**：
+   - 实现 `ModuleSpec` 接口并标注 `@Component`，声明模块编码、菜单标题、前端路由路径（如 `/modules/<biz>`）、前端组件路径（如 `modules/<biz>/<Biz>View`）、图标、排序号及权限码列表。
+   - 应用启动时 `ModuleSpecSyncRunner` 会自动幂等写入 `sys_menu` 并授权给 `SUPER_ADMIN`。
+
+### 数据库与 Flyway 规则
+- 应用启用了 `spring.jpa.hibernate.ddl-auto=validate`，**实体字段与 Flyway SQL 必须严格一一对应**。
+- SQL 必须同时兼容 **H2 (`MODE=MySQL`)** 与 **MySQL 8**：
+  - 主键使用 `BIGINT AUTO_INCREMENT PRIMARY KEY`
+  - 布尔字段使用 `BOOLEAN NOT NULL DEFAULT FALSE`
+  - 时间字段使用 `TIMESTAMP`
+  - 所有继承 `BaseEntity` 的表必须包含：`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted`
+  - 继承 `DataScopedEntity` 的表还必须包含：`dept_id`, `owner_id`
+
+---
+
+## 3. 前端新增页面规范（Vue 3 + TypeScript + Element Plus）
+
+参照 `web/src/modules/sample/`：
+1. 页面组件放在 `web/src/modules/<biz>/<Biz>View.vue`，名称需与后端 `ModuleSpec.component()` 完全一致（例如 `modules/sample/SampleOrderView`）。
+2. 核心路由通过 `import.meta.glob('../{core/views,modules}/**/*.vue')` 自动按组件路径加载，**无需修改 `web/src/core/router/index.ts`**。
+3. 按钮权限控制统一使用全局指令 `v-perm="'<biz>:<resource>:create'"`。
+4. 使用 `web/src/core/api/http.ts` 导出的 `http` 实例发请求；如需同步后端最新 OpenAPI 类型，在后端运行状态下执行 `.\scripts\sync-api.ps1`。
+
+---
+
+## 4. 代码与数据库注释规范（强制要求）
+
+1. **Java 代码**：
+   - 所有类、接口、枚举、`record` 必须编写中文 Javadoc 类注释（说明职责与关键约束）。
+   - 所有 `public` / `protected` 及核心内部方法必须编写中文 Javadoc 方法注释（说明用途及必要 `@param` / `@return`）。
+   - Swagger `@Tag` / `@Operation` / `@Schema` 优先使用中文描述。
+2. **前端代码（Vue 3 / TypeScript）**：
+   - TS 文件顶部或 Vue 组件 `<script setup>` 顶部需使用注释说明模块或页面职责。
+   - 导出的接口/类型字段、API 方法、Pinia Store 方法、工具函数及组件核心交互方法必须编写中文 JSDoc 注释。
+3. **数据库表与字段（Flyway SQL）**：
+   - 所有 `CREATE TABLE` 必须包含**表注释**（`COMMENT = '...'`）以及**每个字段的列注释**（`COMMENT '...'`），保证同时兼容 H2 `MODE=MySQL` 与 MySQL 8。
+4. **配置文件（YAML）**：
+   - `*.yml` / `*.yaml` 配置文件（包括后续 Phase 2 声明式数据集 YAML）需为关键配置项编写清晰的中文注释。
+
+---
+
+## 5. 详细 SOP 参考
+
+- 新增业务模块：`ai/skills/new-module.md`
+- 数据库表结构变更：`ai/skills/db-migration.md`
+- 报表与 BI 协议（Phase 2 预留）：`schemas/dataset.schema.json`、`schemas/dashboard.schema.json`

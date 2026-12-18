@@ -1,0 +1,1 @@
+请严格遵循根目录 AGENTS.md 中的全部开发规范、目录边界（禁止改动 core/**）和自检流程（运行 scripts/verify.ps1）。
