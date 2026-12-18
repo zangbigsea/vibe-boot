@@ -26,6 +26,7 @@
         <jsqlparser.version>5.0</jsqlparser.version>
         <json-schema-validator.version>1.5.4</json-schema-validator.version>
         <poi.version>5.3.0</poi.version>
+        <tianai-captcha.version>1.5.5</tianai-captcha.version>
     </properties>
 
     <dependencies>
@@ -113,6 +114,13 @@
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml</artifactId>
             <version>${poi.version}</version>
+        </dependency>
+
+        <!-- 登录行为图像验证码（Tianai Captcha） -->
+        <dependency>
+            <groupId>cloud.tianai.captcha</groupId>
+            <artifactId>tianai-captcha</artifactId>
+            <version>${tianai-captcha.version}</version>
         </dependency>
 
         <!-- Lombok -->

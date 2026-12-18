@@ -4,6 +4,13 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** 为 true 时跳过全局 ElMessage 错误提示，由调用方自行处理 */
+    silentError?: boolean
+  }
+}
+
 /** 后端统一响应包装结构 */
 export interface ApiResponse<T = unknown> {
   /** 业务状态码（0 表示成功） */
@@ -68,7 +75,9 @@ http.interceptors.response.use(
       if (res.code === 0) {
         return res.data as never
       }
-      ElMessage.error(res.message || '请求失败')
+      if (!response.config?.silentError) {
+        ElMessage.error(res.message || '请求失败')
+      }
       if (res.hint) {
         console.warn('[VibeBoot Hint]', res.hint)
       }
@@ -89,7 +98,9 @@ http.interceptors.response.use(
         window.location.href = '/login'
       }
     }
-    ElMessage.error(msg)
+    if (!error?.config?.silentError) {
+      ElMessage.error(msg)
+    }
     return Promise.reject(error)
   }
 )

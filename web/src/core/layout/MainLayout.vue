@@ -38,6 +38,11 @@
             <template #title>{{ item.title }}</template>
           </el-menu-item>
         </template>
+
+        <el-menu-item index="/guide">
+          <el-icon><Reading /></el-icon>
+          <template #title>平台说明</template>
+        </el-menu-item>
       </el-menu>
     </el-aside>
 
@@ -51,6 +56,7 @@
         </div>
 
         <div class="header-right">
+          <el-button text icon="Reading" @click="router.push('/guide')">平台说明</el-button>
           <el-tag size="small" type="info" effect="plain">
             数据范围: {{ dataScopeLabel }}
           </el-tag>

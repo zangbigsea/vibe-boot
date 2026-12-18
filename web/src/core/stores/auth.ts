@@ -21,8 +21,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /** 执行登录并拉取用户资料与菜单 */
-  async function login(username: string, password: string) {
-    const res = await authApi.login(username, password)
+  async function login(username: string, password: string, captchaToken?: string) {
+    const res = await authApi.login(username, password, captchaToken)
     token.value = res.token
     setToken(res.token)
     loaded.value = false

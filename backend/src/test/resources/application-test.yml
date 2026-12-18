@@ -18,3 +18,9 @@ spring:
     # 自动执行全部迁移脚本以验证 SQL 语法与初始化数据
     enabled: true
     locations: classpath:db/migration
+
+# 测试环境默认关闭登录图像验证码以便业务集成测试直接登录；验证码专项测试会显式开启
+vibeboot:
+  auth:
+    captcha:
+      enabled: false

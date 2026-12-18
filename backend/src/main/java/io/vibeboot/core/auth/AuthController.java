@@ -3,6 +3,7 @@ package io.vibeboot.core.auth;
 import cn.dev33.satoken.stp.StpUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.vibeboot.core.auth.captcha.LoginCaptchaService;
 import io.vibeboot.core.common.BizException;
 import io.vibeboot.core.common.ErrorCode;
 import io.vibeboot.core.common.R;
@@ -10,6 +11,7 @@ import io.vibeboot.core.system.entity.SysMenu;
 import io.vibeboot.core.system.entity.SysUser;
 import io.vibeboot.core.system.repository.SysMenuRepository;
 import io.vibeboot.core.system.repository.SysUserRepository;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
@@ -31,17 +33,20 @@ public class AuthController {
     private final SysMenuRepository menuRepository;
     private final CurrentUserService currentUserService;
     private final PasswordEncoder passwordEncoder;
+    private final LoginCaptchaService captchaService;
 
     /**
-     * 账号密码登录接口，校验通过后签发 Sa-Token 会话令牌。
+     * 账号密码登录接口：开启图像验证码时先消费单次授权凭证，再校验账号密码并签发 Sa-Token 会话令牌。
      *
-     * @param req 登录请求参数
+     * @param req         登录请求参数
+     * @param httpRequest HTTP 请求对象
      * @return 令牌与用户摘要信息
      */
     @Anonymous
     @PostMapping(value = "/login", name = "账号密码登录")
     @Operation(summary = "账号密码登录")
-    public R<LoginVO> login(@Valid @RequestBody LoginRequest req) {
+    public R<LoginVO> login(@Valid @RequestBody LoginRequest req, HttpServletRequest httpRequest) {
+        captchaService.consumeGrantToken(httpRequest, req.captchaToken());
         SysUser user = userRepository.findWithRolesByUsername(req.username().trim())
                 .orElseThrow(() -> new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误"));
         if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
@@ -163,7 +168,8 @@ public class AuthController {
     /** 登录请求参数 */
     public record LoginRequest(
             @NotBlank(message = "用户名不能为空") String username,
-            @NotBlank(message = "密码不能为空") String password
+            @NotBlank(message = "密码不能为空") String password,
+            String captchaToken
     ) {
     }
 

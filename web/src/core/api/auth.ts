@@ -1,5 +1,5 @@
 /**
- * 认证与当前用户会话 API 接口模块。
+ * 认证、登录图像验证码与当前用户会话 API 接口模块。
  */
 import { http } from './http'
 
@@ -36,11 +36,57 @@ export interface LoginResult {
   nickname: string
 }
 
+/** 登录图像验证码开关配置 */
+export interface CaptchaConfig {
+  enabled: boolean
+}
+
+/** Tianai 行为图像验证码挑战数据 */
+export interface ImageCaptchaChallenge {
+  id: string
+  type: string
+  backgroundImage: string
+  templateImage?: string
+  backgroundImageWidth?: number
+  backgroundImageHeight?: number
+  templateImageWidth?: number
+  templateImageHeight?: number
+  data?: unknown
+}
+
+/** 行为图像验证码校验结果 */
+export interface CaptchaVerifyResult {
+  challengeId: string
+  token: string
+}
+
 /** 认证相关接口集合 */
 export const authApi = {
-  /** 账号密码登录 */
-  login(username: string, password: string) {
-    return http.post<never, LoginResult>('/api/auth/login', { username, password })
+  /** 获取登录图像验证码开关状态 */
+  getCaptchaConfig(silent = false) {
+    return http.get<never, CaptchaConfig>('/api/auth/captcha/config', { silentError: silent })
+  },
+  /** 生成随机题型行为图像验证码 */
+  generateCaptcha() {
+    return http.post<never, ImageCaptchaChallenge>('/api/auth/captcha/generate', undefined, {
+      silentError: true
+    })
+  },
+  /** 校验行为图像验证码轨迹 */
+  verifyCaptcha(id: string, data: unknown) {
+    return http.post<never, CaptchaVerifyResult>(
+      '/api/auth/captcha/verify',
+      { id, data },
+      { silentError: true }
+    )
+  },
+  /** 账号密码登录（开启验证码时附带一次性授权凭证） */
+  login(username: string, password: string, captchaToken?: string) {
+    return http.post<never, LoginResult>('/api/auth/login', {
+      username,
+      password,
+      captchaToken: captchaToken || undefined
+    })
   },
   /** 退出当前登录会话 */
   logout() {

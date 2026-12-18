@@ -69,3 +69,28 @@ springdoc:
   swagger-ui:
     # 在线接口文档页面地址
     path: /swagger-ui.html
+
+# VibeBoot 安全与认证扩展配置
+vibeboot:
+  auth:
+    captcha:
+      # 登录行为图像验证码开关（true 开启 / false 关闭，支持环境变量 VIBEBOOT_CAPTCHA_ENABLED 覆盖）
+      enabled: ${VIBEBOOT_CAPTCHA_ENABLED:true}
+      # 启用的随机题型列表（支持 SLIDER 滑块、ROTATE 旋转、CONCAT 拼接、WORD_IMAGE_CLICK 文字点选）
+      types:
+        - SLIDER
+        - ROTATE
+        - CONCAT
+        - WORD_IMAGE_CLICK
+      # 验证码挑战有效期（秒）
+      challenge-ttl-seconds: 90
+      # 验证码校验通过后的单次登录授权凭证有效期（秒）
+      grant-ttl-seconds: 90
+      # 最短完成耗时阈值（毫秒），用于拦截脚本瞬时提交
+      min-solve-millis: 350
+      # 单个客户端 IP 每分钟允许生成的验证码次数上限
+      ip-generate-limit: 60
+      # 验证失败次数锁定阈值
+      failure-limit: 5
+      # 失败次数统计时间窗口（秒）
+      failure-window-seconds: 300

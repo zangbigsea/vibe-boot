@@ -47,6 +47,12 @@ const staticRoutes: RouteRecordRaw[] = [
         name: 'Home',
         component: () => import('../views/HomeView.vue'),
         meta: { title: '工作台' }
+      },
+      {
+        path: 'guide',
+        name: 'PlatformGuide',
+        component: () => import('../views/GuideView.vue'),
+        meta: { title: '平台说明' }
       }
     ]
   }

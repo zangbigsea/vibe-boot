@@ -4,7 +4,7 @@
       <div class="page-card">
         <div class="filter-bar" style="justify-content: space-between">
           <div style="display: flex; align-items: center; gap: 12px">
-            <strong>声明式 BI 配置校验台</strong>
+            <strong>BI 配置校验台</strong>
             <el-radio-group v-model="configType" size="small" @change="loadSample">
               <el-radio-button value="dashboard">看板 JSON (*.dashboard.json)</el-radio-button>
               <el-radio-button value="dataset">数据集 YAML (*.dataset.yml)</el-radio-button>
@@ -19,7 +19,7 @@
           v-model="content"
           type="textarea"
           :rows="20"
-          placeholder="粘贴 AI 生成的 dashboard.json 或 dataset.yml 配置进行合法性校验..."
+          placeholder="请输入看板 JSON 或数据集 YAML 配置内容..."
           style="font-family: Consolas, monospace; font-size: 13px"
         />
       </div>
@@ -44,7 +44,7 @@
       </div>
 
       <div class="page-card">
-        <strong style="display: block; margin-bottom: 12px">已注册的声明式看板</strong>
+        <strong style="display: block; margin-bottom: 12px">已注册看板</strong>
         <el-table :data="dashboards" border size="small">
           <el-table-column prop="title" label="看板名称" />
           <el-table-column prop="code" label="编码" width="130" />
