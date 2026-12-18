@@ -25,7 +25,7 @@ import java.util.List;
  * 系统角色与权限分配控制器。
  */
 @RestController
-@RequestMapping("/api/system/roles")
+@RequestMapping(value = "/api/system/roles", name = "系统角色管理模块")
 @RequiredArgsConstructor
 @Tag(name = "角色管理", description = "角色增删改查与菜单权限分配")
 public class SysRoleController {
@@ -38,7 +38,7 @@ public class SysRoleController {
      *
      * @return 角色列表
      */
-    @GetMapping
+    @GetMapping(name = "查询全部角色")
     @SaCheckPermission("system:role:list")
     @Transactional(readOnly = true)
     @Operation(summary = "查询全部角色")
@@ -55,7 +55,7 @@ public class SysRoleController {
      * @param req 角色保存请求
      * @return 新增后的角色视图对象
      */
-    @PostMapping
+    @PostMapping(name = "新增角色")
     @SaCheckPermission("system:role:create")
     @AuditLog("新增角色")
     @Transactional
@@ -83,7 +83,7 @@ public class SysRoleController {
      * @param req 角色保存请求
      * @return 更新后的角色视图对象
      */
-    @PutMapping("/{id}")
+    @PutMapping(value = "/{id}", name = "更新角色")
     @SaCheckPermission("system:role:update")
     @AuditLog("更新角色")
     @Transactional
@@ -108,7 +108,7 @@ public class SysRoleController {
      * @param menuIds 菜单/按钮 ID 列表
      * @return 更新后的角色视图对象
      */
-    @PutMapping("/{id}/menus")
+    @PutMapping(value = "/{id}/menus", name = "分配角色菜单权限")
     @SaCheckPermission("system:role:update")
     @AuditLog("分配角色权限")
     @Transactional
@@ -126,7 +126,7 @@ public class SysRoleController {
      * @param id 角色 ID
      * @return 空成功响应
      */
-    @DeleteMapping("/{id}")
+    @DeleteMapping(value = "/{id}", name = "删除角色")
     @SaCheckPermission("system:role:delete")
     @AuditLog("删除角色")
     @Transactional

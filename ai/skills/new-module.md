@@ -1,6 +1,7 @@
 # Skill: 新增业务垂直切片模块 (New Module)
 
 > 适用场景：用户要求新增一个业务功能（如“客户管理”、“资产台账”、“采购申请”等）。
+> 开始编码前，请先确认遵守 [UI 统一规范](../../docs/standards/UI-STANDARD.md) 与 [Java 编码规范](../../docs/standards/JAVA-STANDARD.md)。
 
 ## 执行步骤
 
@@ -32,6 +33,8 @@
 1. `api.ts`：定义 TypeScript 类型并封装调用 `http`。
 2. `<Biz>View.vue`：使用 Element Plus 搭建筛选栏、表格、分页与新增/编辑弹窗，操作按钮使用 `v-perm` 指令控制。
 
-### 第 5 步：验证闭环
-- 在仓库根目录执行 `.\scripts\verify.ps1`。
+### 第 5 步：规范自查与验证闭环
+- **后端自查**：确认 Controller 返回专用 `*VO` 而非直接暴露 Entity、`size` 默认 `10` 且限制 `<= 100`、`@GetMapping` 等已填 `name` 属性、金额用 `BigDecimal`、日期用 `LocalDate`/`LocalDateTime`、类与方法均含中文 Javadoc。
+- **前端自查**：确认查询/表单/详情标签无冒号、默认每页 `10` 条且挡位 `[10, 20, 50, 100]`、定长/操作列居中、数值右对齐、文本左对齐、行内操作按钮不超过 2 个、无外部 CDN 引用。
+- 在仓库根目录执行 `powershell -ExecutionPolicy Bypass -File .\scripts\verify.ps1`。
 - 若 ArchUnit 或 Hibernate `ddl-auto: validate` 报错，根据错误提示修复后重跑，直到全部通过。

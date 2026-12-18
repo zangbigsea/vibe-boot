@@ -1,8 +1,17 @@
+/**
+ * 全局主题与规范辅助样式：
+ * 支持经典蓝（默认 #1e9fff）、蓝绿色（#16baaa）、清新绿（#16b777）三套主题变量，以及统一的区域标题与状态圆点样式。
+ */
 :root {
+  --vb-primary: #1e9fff;
+  --vb-primary-teal: #16baaa;
+  --vb-primary-green: #16b777;
+  --vb-disabled: #666666;
   --vb-bg: #f5f7fa;
   --vb-sidebar-bg: #1e293b;
   --vb-sidebar-text: #cbd5e1;
   --vb-sidebar-active: #38bdf8;
+  --el-color-primary: var(--vb-primary);
 }
 
 html,
@@ -22,6 +31,18 @@ body,
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -30,8 +51,37 @@ body,
   align-items: center;
 }
 
+.toolbar-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  align-items: center;
+}
+
 .pagination-bar {
   display: flex;
   justify-content: flex-end;
   margin-top: 16px;
+}
+
+.status-dot-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.status-dot--active {
+  background-color: var(--vb-primary);
+}
+
+.status-dot--inactive {
+  background-color: var(--vb-disabled);
 }

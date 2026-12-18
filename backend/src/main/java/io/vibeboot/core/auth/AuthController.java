@@ -22,7 +22,7 @@ import java.util.*;
  * 认证与会话管理控制器，负责登录、登出及获取当前用户信息与动态菜单树。
  */
 @RestController
-@RequestMapping("/api/auth")
+@RequestMapping(value = "/api/auth", name = "认证管理模块")
 @RequiredArgsConstructor
 @Tag(name = "认证管理", description = "登录、登出与当前用户会话信息")
 public class AuthController {
@@ -39,7 +39,7 @@ public class AuthController {
      * @return 令牌与用户摘要信息
      */
     @Anonymous
-    @PostMapping("/login")
+    @PostMapping(value = "/login", name = "账号密码登录")
     @Operation(summary = "账号密码登录")
     public R<LoginVO> login(@Valid @RequestBody LoginRequest req) {
         SysUser user = userRepository.findWithRolesByUsername(req.username().trim())
@@ -61,7 +61,7 @@ public class AuthController {
      *
      * @return 空成功响应
      */
-    @PostMapping("/logout")
+    @PostMapping(value = "/logout", name = "退出登录")
     @Operation(summary = "退出登录")
     public R<Void> logout() {
         StpUtil.logout();
@@ -73,7 +73,7 @@ public class AuthController {
      *
      * @return 当前用户详情与菜单树
      */
-    @GetMapping("/me")
+    @GetMapping(value = "/me", name = "获取当前用户与菜单")
     @Operation(summary = "获取当前登录用户信息与菜单树")
     public R<UserProfileVO> me() {
         CurrentUser user = currentUserService.getCurrentUser();

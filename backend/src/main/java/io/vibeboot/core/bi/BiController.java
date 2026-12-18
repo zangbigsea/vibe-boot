@@ -26,7 +26,7 @@ import java.util.*;
  * 提供看板元数据查询、组件安全取数、流式 Excel 导出及配置在线 Schema 校验接口。
  */
 @RestController
-@RequestMapping("/api/bi")
+@RequestMapping(value = "/api/bi", name = "声明式BI分析模块")
 @RequiredArgsConstructor
 @Tag(name = "声明式 BI 分析", description = "看板元数据、安全查询、Excel 导出与 Schema 校验")
 public class BiController {
@@ -41,7 +41,7 @@ public class BiController {
      *
      * @return 可访问看板摘要列表
      */
-    @GetMapping("/dashboards")
+    @GetMapping(value = "/dashboards", name = "查询可访问看板列表")
     @Operation(summary = "查询当前用户可访问的看板列表")
     public R<List<DashboardSummaryVO>> listDashboards() {
         CurrentUser user = currentUserService.getCurrentUser();
@@ -58,7 +58,7 @@ public class BiController {
      * @param code 看板编码
      * @return 看板元数据
      */
-    @GetMapping("/dashboards/{code}")
+    @GetMapping(value = "/dashboards/{code}", name = "获取看板完整定义")
     @Operation(summary = "获取看板完整定义与字段标签")
     public R<DashboardDetailVO> getDashboard(@PathVariable String code) {
         DashboardSpec dashboard = biRegistry.getDashboard(code);
@@ -85,7 +85,7 @@ public class BiController {
      * @param filters       全局筛选参数
      * @return 组件渲染数据
      */
-    @PostMapping("/query/{dashboardCode}/{widgetId}")
+    @PostMapping(value = "/query/{dashboardCode}/{widgetId}", name = "查询看板组件数据")
     @Operation(summary = "查询看板单个组件数据")
     public R<Object> queryWidget(
             @PathVariable String dashboardCode,
@@ -109,7 +109,7 @@ public class BiController {
      * @param filters       全局筛选参数
      * @return .xlsx 文件下载响应
      */
-    @PostMapping("/export/{dashboardCode}/{widgetId}")
+    @PostMapping(value = "/export/{dashboardCode}/{widgetId}", name = "导出报表组件Excel")
     @Operation(summary = "导出表格组件数据为 Excel")
     public ResponseEntity<byte[]> exportWidget(
             @PathVariable String dashboardCode,
@@ -144,7 +144,7 @@ public class BiController {
      * @param req 校验请求（type 为 dashboard 或 dataset）
      * @return 校验结果
      */
-    @PostMapping("/validate")
+    @PostMapping(value = "/validate", name = "在线校验BI配置Schema")
     @SaCheckPermission("bi:studio:view")
     @Operation(summary = "在线校验 BI 配置 Schema")
     public R<BiRegistry.ValidationResult> validate(@RequestBody ValidateConfigReq req) {

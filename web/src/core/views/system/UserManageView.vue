@@ -1,49 +1,72 @@
 <template>
   <div class="page-card">
-    <div class="filter-bar">
-      <el-input
-        v-model="query.keyword"
-        placeholder="搜索用户名或昵称"
-        clearable
-        style="width: 220px"
-        @keyup.enter="loadData"
-      />
-      <el-select v-model="query.status" placeholder="状态" clearable style="width: 140px">
-        <el-option label="启用" value="ACTIVE" />
-        <el-option label="停用" value="DISABLED" />
-      </el-select>
-      <el-button type="primary" @click="loadData">查询</el-button>
-      <el-button v-perm="'system:user:create'" type="success" @click="openCreate">
+    <div class="section-title">
+      <el-icon><Search /></el-icon>
+      <span>查询条件</span>
+    </div>
+    <el-form :inline="true" :model="query" class="filter-bar">
+      <el-form-item label="用户关键字">
+        <el-input
+          v-model="query.keyword"
+          placeholder="请输入用户名或昵称"
+          clearable
+          style="width: 220px"
+          @keyup.enter="handleSearch"
+        />
+      </el-form-item>
+      <el-form-item label="账号状态">
+        <el-select v-model="query.status" placeholder="请选择账号状态" clearable style="width: 150px">
+          <el-option label="启用" value="ACTIVE" />
+          <el-option label="停用" value="DISABLED" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="Search" @click="handleSearch">查询</el-button>
+        <el-button icon="RefreshRight" @click="handleReset">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <div class="section-title">
+      <el-icon><List /></el-icon>
+      <span>数据列表</span>
+    </div>
+    <div class="toolbar-bar">
+      <el-button v-perm="'system:user:create'" size="small" type="primary" icon="Plus" @click="openCreate">
         新增用户
       </el-button>
     </div>
 
     <el-table :data="rows" v-loading="loading" border stripe>
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="username" label="用户名" width="130" />
-      <el-table-column prop="nickname" label="昵称" width="140" />
-      <el-table-column label="所属部门" width="140">
+      <el-table-column prop="id" label="ID" width="70" align="center" />
+      <el-table-column prop="username" label="用户名" width="130" align="left" />
+      <el-table-column prop="nickname" label="昵称" width="140" align="left" />
+      <el-table-column label="所属部门" width="140" align="left">
         <template #default="{ row }">
           {{ deptNameMap[row.deptId] || row.deptId }}
         </template>
       </el-table-column>
-      <el-table-column label="角色" min-width="160">
+      <el-table-column label="角色" min-width="160" align="left">
         <template #default="{ row }">
           <el-tag v-for="r in row.roleNames" :key="r" size="small" style="margin-right: 6px">
             {{ r }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
+      <el-table-column label="状态" width="100" align="center">
         <template #default="{ row }">
-          <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
-            {{ row.status === 'ACTIVE' ? '启用' : '停用' }}
-          </el-tag>
+          <span class="status-dot-wrap">
+            <span
+              class="status-dot"
+              :class="row.status === 'ACTIVE' ? 'status-dot--active' : 'status-dot--inactive'"
+            />
+            <span>{{ row.status === 'ACTIVE' ? '启用' : '停用' }}</span>
+          </span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="160" fixed="right">
+      <el-table-column prop="createdAt" label="创建时间" :width="DATETIME_COL_WIDTH" align="center" />
+      <el-table-column label="操作" :width="ACTION_COL_WIDTH_DOUBLE" align="center" fixed="right">
         <template #default="{ row }">
-          <el-button v-perm="'system:user:update'" link type="primary" @click="openEdit(row)">
+          <el-button v-perm="'system:user:update'" size="small" link type="primary" icon="Edit" @click="openEdit(row)">
             编辑
           </el-button>
           <el-popconfirm
@@ -52,7 +75,9 @@
             @confirm="handleDelete(row.id)"
           >
             <template #reference>
-              <el-button v-perm="'system:user:delete'" link type="danger">删除</el-button>
+              <el-button v-perm="'system:user:delete'" size="small" link type="danger" icon="Delete">
+                删除
+              </el-button>
             </template>
           </el-popconfirm>
         </template>
@@ -63,42 +88,67 @@
       <el-pagination
         v-model:current-page="query.page"
         v-model:page-size="query.size"
+        :page-sizes="PAGE_SIZE_OPTIONS"
         :total="total"
-        layout="total, prev, pager, next"
+        :layout="PAGINATION_LAYOUT"
+        @size-change="handleSearch"
         @current-change="loadData"
       />
     </div>
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑用户' : '新增用户'" width="500px">
-      <el-form :model="form" label-width="90px">
-        <el-form-item label="用户名" required>
-          <el-input v-model="form.username" :disabled="Boolean(editingId)" />
-        </el-form-item>
-        <el-form-item v-if="!editingId" label="初始密码" required>
-          <el-input v-model="form.password" type="password" show-password />
-        </el-form-item>
-        <el-form-item label="昵称" required>
-          <el-input v-model="form.nickname" />
-        </el-form-item>
-        <el-form-item label="所属部门" required>
-          <el-select v-model="form.deptId" style="width: 100%">
-            <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="分配角色">
-          <el-select v-model="form.roleIds" multiple style="width: 100%">
-            <el-option v-for="r in roles" :key="r.id" :label="r.name" :value="r.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-radio-group v-model="form.status">
-            <el-radio value="ACTIVE">启用</el-radio>
-            <el-radio value="DISABLED">停用</el-radio>
-          </el-radio-group>
-        </el-form-item>
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editingId ? '编辑用户' : '新增用户'"
+      width="680px"
+      :close-on-press-escape="true"
+    >
+      <el-form :model="form" label-width="88px" label-position="left">
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="用户名" required>
+              <el-input
+                v-model="form.username"
+                :readonly="Boolean(editingId)"
+                placeholder="请输入登录用户名"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col v-if="!editingId" :span="12">
+            <el-form-item label="初始密码" required>
+              <el-input v-model="form.password" type="password" show-password placeholder="请输入初始密码" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="昵称" required>
+              <el-input v-model="form.nickname" placeholder="请输入用户昵称" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="所属部门" required>
+              <el-select v-model="form.deptId" placeholder="请选择所属部门" style="width: 100%">
+                <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="分配角色">
+              <el-select v-model="form.roleIds" multiple placeholder="请选择分配角色" style="width: 100%">
+                <el-option v-for="r in roles" :key="r.id" :label="r.name" :value="r.id" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="状态">
+              <el-radio-group v-model="form.status">
+                <el-radio value="ACTIVE">启用</el-radio>
+                <el-radio value="DISABLED">停用</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-col>
+        </el-row>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button @click="dialogVisible = false">关闭</el-button>
         <el-button type="primary" :loading="saving" @click="saveUser">保存</el-button>
       </template>
     </el-dialog>
@@ -107,11 +157,19 @@
 
 <script setup lang="ts">
 /**
- * 系统用户管理页面：支持用户分页检索、新增、编辑、部门及角色分配与逻辑删除。
+ * 系统用户管理页面：支持用户分页检索（默认 10 条/页）、新增、编辑、部门及角色分配与逻辑删除。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
 import { systemApi, type SysDept, type SysRole, type SysUser } from '../../api/system'
+import {
+  ACTION_COL_WIDTH_DOUBLE,
+  DATETIME_COL_WIDTH,
+  DEFAULT_PAGE,
+  DEFAULT_PAGE_SIZE,
+  PAGE_SIZE_OPTIONS,
+  PAGINATION_LAYOUT
+} from '../../constants/ui'
+import { uiNotify } from '../../utils/notify'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -120,7 +178,7 @@ const total = ref(0)
 const depts = ref<SysDept[]>([])
 const roles = ref<SysRole[]>([])
 
-const query = reactive({ page: 1, size: 10, keyword: '', status: '' })
+const query = reactive({ page: DEFAULT_PAGE, size: DEFAULT_PAGE_SIZE, keyword: '', status: '' })
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const form = reactive({
@@ -158,6 +216,19 @@ async function loadData() {
   }
 }
 
+/** 执行查询并回到第一页 */
+function handleSearch() {
+  query.page = DEFAULT_PAGE
+  loadData()
+}
+
+/** 重置筛选条件并重新加载 */
+function handleReset() {
+  query.keyword = ''
+  query.status = ''
+  handleSearch()
+}
+
 /** 加载部门与角色下拉选项元数据 */
 async function loadMeta() {
   const [deptList, roleList] = await Promise.all([systemApi.listDepts(), systemApi.listRoles()])
@@ -193,7 +264,7 @@ function openEdit(row: SysUser) {
   dialogVisible.value = true
 }
 
-/** 提交新增或更新用户表单 */
+/** 提交新增或更新用户表单（保持当前分页页码） */
 async function saveUser() {
   saving.value = true
   try {
@@ -207,7 +278,7 @@ async function saveUser() {
     } else {
       await systemApi.createUser({ ...form })
     }
-    ElMessage.success('保存成功')
+    uiNotify.success('保存成功')
     dialogVisible.value = false
     await loadData()
   } finally {
@@ -218,7 +289,7 @@ async function saveUser() {
 /** 删除指定用户 */
 async function handleDelete(id: number) {
   await systemApi.deleteUser(id)
-  ElMessage.success('已删除')
+  uiNotify.success('已删除')
   await loadData()
 }
 

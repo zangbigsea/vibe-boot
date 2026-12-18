@@ -59,7 +59,7 @@
 参照 `web/src/modules/sample/`：
 1. 页面组件放在 `web/src/modules/<biz>/<Biz>View.vue`，名称需与后端 `ModuleSpec.component()` 完全一致（例如 `modules/sample/SampleOrderView`）。
 2. 核心路由通过 `import.meta.glob('../{core/views,modules}/**/*.vue')` 自动按组件路径加载，**无需修改 `web/src/core/router/index.ts`**。
-3. 按钮权限控制统一使用全局指令 `v-perm="'<biz>:<resource>:create'"`。
+3. 按钮权限控制统一使用全局指令 `v-perm="'<biz>:<resource>:create'"`（默认置灰禁用；需隐藏时用 `v-perm.hide`）。
 4. 使用 `web/src/core/api/http.ts` 导出的 `http` 实例发请求；如需同步后端最新 OpenAPI 类型，在后端运行状态下执行 `.\scripts\sync-api.ps1`。
 
 ---
@@ -89,9 +89,25 @@
 
 ---
 
-## 6. 详细 SOP 参考
+## 6. AI 硬性一致性红线（编写任何前后端代码前必读）
+
+为避免不同模块出现“分页大小不统一、对齐混乱、直接返回 Entity、水平越权”等漂移问题，**编写任何新业务前后端代码前，必须严格遵守以下两份统一规范**：
+- 前端与 UI 规范：[docs/standards/UI-STANDARD.md](docs/standards/UI-STANDARD.md)
+- Java 编码与安全规范：[docs/standards/JAVA-STANDARD.md](docs/standards/JAVA-STANDARD.md)
+
+**高频强制约束速查**：
+1. **统一分页与排序**：所有列表默认 `page = 1, size = 10`，前端分页挡位 `[10, 20, 50, 100]`，服务端单页上限 `size <= 100`；默认排序 `order_no ASC` → 业务时间 `DESC` → `created_at DESC` → `id DESC` 兜底。
+2. **UI 与列表对齐**：查询区标题 `查询条件`、列表区标题 `数据列表`；所有表单/查询/详情标签左对齐且**禁止冒号**；定长字段（状态/类型/日期 `110px`/时间 `170px`）与操作列居中，数值右对齐，文本左对齐；行内按钮最多直接显示 2 个（超出进“更多”）；弹窗强制支持 `ESC` 关闭；**禁止引用任何外部 CDN 资源**；表单/详情返回列表必须保留原页码与筛选条件。
+3. **Entity 与 VO/DTO 隔离**：Controller **禁止直接返回 JPA Entity**，必须通过专用 `*VO` / `*DTO` 脱敏并剔除内部字段；金额必须用 `BigDecimal`（禁止 `new BigDecimal(double)`）；禁止使用 `java.sql.Date/Time/Timestamp`。
+4. **控制层与安全编码**：`@RequestMapping` / `@GetMapping` / `@PostMapping` 等必须填写 `name` 属性；禁止拼接 SQL；禁止信赖前端传入的 `userId`/`deptId`（必须取服务端 `CurrentUserService`）；类、字段与方法强制中文 Javadoc，方法内注释写在代码上方。
+
+---
+
+## 7. 详细 SOP 参考
 
 - 新增业务模块：`ai/skills/new-module.md`
 - 新增声明式 BI 看板/报表：`ai/skills/new-bi-dashboard.md`
 - 数据库表结构变更：`ai/skills/db-migration.md`
+- UI 与交互统一规范：`docs/standards/UI-STANDARD.md`
+- Java 编码与安全规范：`docs/standards/JAVA-STANDARD.md`
 - 报表与 BI 协议：`schemas/dataset.schema.json`、`schemas/dashboard.schema.json`

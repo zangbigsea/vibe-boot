@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vibeboot.core.common.BizException;
 import io.vibeboot.core.common.ErrorCode;
+import io.vibeboot.core.common.PageConstants;
 import io.vibeboot.core.common.PageResult;
 import io.vibeboot.core.common.R;
 import io.vibeboot.core.system.audit.AuditLog;
@@ -18,7 +19,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -32,7 +32,7 @@ import java.util.*;
  * 系统用户管理控制器，提供用户的分页查询、新增、编辑、密码重置与逻辑删除接口。
  */
 @RestController
-@RequestMapping("/api/system/users")
+@RequestMapping(value = "/api/system/users", name = "系统用户管理模块")
 @RequiredArgsConstructor
 @Tag(name = "用户管理", description = "系统用户增删改查与密码重置")
 public class SysUserController {
@@ -50,13 +50,13 @@ public class SysUserController {
      * @param status  账号状态
      * @return 用户分页结果
      */
-    @GetMapping
+    @GetMapping(name = "分页查询用户列表")
     @SaCheckPermission("system:user:list")
     @Transactional(readOnly = true)
     @Operation(summary = "分页查询用户列表")
     public R<PageResult<UserVO>> list(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = PageConstants.DEFAULT_PAGE_STR) int page,
+            @RequestParam(defaultValue = PageConstants.DEFAULT_PAGE_SIZE_STR) int size,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status
     ) {
@@ -73,7 +73,7 @@ public class SysUserController {
         };
         Page<SysUser> result = userRepository.findAll(
                 spec,
-                PageRequest.of(Math.max(page - 1, 0), Math.min(size, 100), Sort.by(Sort.Direction.ASC, "id"))
+                PageConstants.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")))
         );
         return R.ok(PageResult.from(result.map(this::toVO)));
     }
@@ -84,7 +84,7 @@ public class SysUserController {
      * @param req 用户创建请求
      * @return 新增后的用户视图对象
      */
-    @PostMapping
+    @PostMapping(name = "新增用户")
     @SaCheckPermission("system:user:create")
     @AuditLog("新增用户")
     @Transactional
@@ -112,7 +112,7 @@ public class SysUserController {
      * @param req 用户更新请求
      * @return 更新后的用户视图对象
      */
-    @PutMapping("/{id}")
+    @PutMapping(value = "/{id}", name = "更新用户")
     @SaCheckPermission("system:user:update")
     @AuditLog("更新用户")
     @Transactional
@@ -140,7 +140,7 @@ public class SysUserController {
      * @param req 新密码请求体
      * @return 空成功响应
      */
-    @PutMapping("/{id}/reset-password")
+    @PutMapping(value = "/{id}/reset-password", name = "重置用户密码")
     @SaCheckPermission("system:user:update")
     @AuditLog("重置用户密码")
     @Transactional
@@ -159,7 +159,7 @@ public class SysUserController {
      * @param id 用户 ID
      * @return 空成功响应
      */
-    @DeleteMapping("/{id}")
+    @DeleteMapping(value = "/{id}", name = "删除用户")
     @SaCheckPermission("system:user:delete")
     @AuditLog("删除用户")
     @Transactional

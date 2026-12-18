@@ -17,7 +17,7 @@ import java.util.*;
  * 系统菜单与权限树查询控制器，供角色管理界面勾选授权使用。
  */
 @RestController
-@RequestMapping("/api/system/menus")
+@RequestMapping(value = "/api/system/menus", name = "系统菜单权限模块")
 @RequiredArgsConstructor
 @Tag(name = "菜单权限", description = "菜单与按钮权限树查询")
 public class SysMenuController {
@@ -29,7 +29,7 @@ public class SysMenuController {
      *
      * @return 菜单权限树列表
      */
-    @GetMapping("/tree")
+    @GetMapping(value = "/tree", name = "获取菜单权限树")
     @SaCheckPermission("system:role:list")
     @Operation(summary = "获取完整菜单与权限树")
     public R<List<MenuTreeNodeVO>> tree() {
