@@ -80,8 +80,18 @@
 
 ---
 
-## 5. 详细 SOP 参考
+## 5. 声明式报表与 BI 扩展规范（Phase 2）
+
+新增统计看板或导出报表时，**无需编写 Java Controller 和 Vue 页面**，只需：
+1. 在 `backend/src/main/resources/bi/datasets/` 新增 `*.dataset.yml`（声明表/安全 SQL、维度、指标、筛选器及 `dataScope` 行级数据权限列）。
+2. 在 `backend/src/main/resources/bi/dashboards/` 新增 `*.dashboard.json`（声明顶部筛选条与 12 栅格 `kpi`/`bar`/`line`/`pie`/`table` 组件）。
+3. 启动时 `BiRegistry` 会自动进行 JSON Schema 校验，`BiMenuSyncRunner` 自动挂载到“数据分析”菜单，`SafeQueryEngine` 自动注入行级数据权限并防止 SQL 注入。
+
+---
+
+## 6. 详细 SOP 参考
 
 - 新增业务模块：`ai/skills/new-module.md`
+- 新增声明式 BI 看板/报表：`ai/skills/new-bi-dashboard.md`
 - 数据库表结构变更：`ai/skills/db-migration.md`
-- 报表与 BI 协议（Phase 2 预留）：`schemas/dataset.schema.json`、`schemas/dashboard.schema.json`
+- 报表与 BI 协议：`schemas/dataset.schema.json`、`schemas/dashboard.schema.json`

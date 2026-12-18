@@ -7,9 +7,10 @@ import type { MenuNode } from '../api/auth'
 import { getToken } from '../api/http'
 import { useAuthStore } from '../stores/auth'
 
-// 预扫描核心视图与业务扩展区视图，供动态路由按组件路径按需匹配
+// 预扫描核心视图、BI 渲染视图与业务扩展区视图，供动态路由按组件路径按需匹配
 const viewModules = import.meta.glob([
   '../views/**/*.vue',
+  '../bi/**/*.vue',
   '../../modules/**/*.vue'
 ])
 
@@ -68,7 +69,10 @@ function registerMenuRoutes(nodes: MenuNode[]) {
           path: node.routePath,
           name: node.code,
           component: comp,
-          meta: { title: node.title }
+          meta: {
+            title: node.title,
+            dashboardCode: node.code.startsWith('bi_dash_') ? node.code.slice('bi_dash_'.length) : undefined
+          }
         })
       }
     }

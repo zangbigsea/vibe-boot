@@ -1,0 +1,92 @@
+{
+  "$schema": "../../../../../schemas/dashboard.schema.json",
+  "code": "sales_overview",
+  "title": "销售经营分析看板",
+  "permission": "bi:sales:view",
+  "menu": {
+    "parent": "bi",
+    "icon": "DataAnalysis",
+    "order": 10
+  },
+  "globalFilters": [
+    {
+      "field": "order_date",
+      "label": "下单日期",
+      "type": "date_range"
+    },
+    {
+      "field": "region",
+      "label": "销售大区",
+      "type": "select",
+      "dictType": "biz_region"
+    },
+    {
+      "field": "status",
+      "label": "订单状态",
+      "type": "select",
+      "dictType": "biz_order_status"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "kpi_revenue",
+      "type": "kpi",
+      "title": "总销售额",
+      "grid": { "colSpan": 4 },
+      "dataset": "sales_summary",
+      "metric": "total_amount"
+    },
+    {
+      "id": "kpi_orders",
+      "type": "kpi",
+      "title": "订单总数",
+      "grid": { "colSpan": 4 },
+      "dataset": "sales_summary",
+      "metric": "order_count"
+    },
+    {
+      "id": "kpi_avg_order",
+      "type": "kpi",
+      "title": "平均客单价",
+      "grid": { "colSpan": 4 },
+      "dataset": "sales_summary",
+      "metric": "avg_amount"
+    },
+    {
+      "id": "chart_region_bar",
+      "type": "bar",
+      "title": "各大区销售额对比",
+      "grid": { "colSpan": 7 },
+      "dataset": "sales_summary",
+      "xAxis": "region",
+      "series": ["total_amount"]
+    },
+    {
+      "id": "chart_status_pie",
+      "type": "pie",
+      "title": "订单状态分布",
+      "grid": { "colSpan": 5 },
+      "dataset": "sales_summary",
+      "dimension": "status",
+      "metric": "order_count"
+    },
+    {
+      "id": "chart_monthly_trend",
+      "type": "line",
+      "title": "月度销售趋势",
+      "grid": { "colSpan": 12 },
+      "dataset": "sales_summary",
+      "xAxis": "order_month",
+      "series": ["total_amount", "order_count"]
+    },
+    {
+      "id": "table_detail",
+      "type": "table",
+      "title": "大区与状态汇总明细报表",
+      "grid": { "colSpan": 12 },
+      "dataset": "sales_summary",
+      "columns": ["region", "status", "order_count", "total_amount", "avg_amount"],
+      "exportable": true
+    }
+  ]
+}

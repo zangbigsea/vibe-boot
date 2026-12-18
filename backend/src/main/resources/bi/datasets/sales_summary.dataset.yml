@@ -1,0 +1,57 @@
+# 销售经营汇总数据集定义（自动受行级数据权限控制）
+code: sales_summary
+name: 销售经营汇总数据集
+permission: bi:sales:view
+
+dataScope:
+  enabled: true
+  deptColumn: dept_id
+  userColumn: owner_id
+
+source:
+  type: table
+  table: biz_sample_order
+
+dimensions:
+  - field: region
+    column: region
+    label: 销售大区
+  - field: status
+    column: status
+    label: 订单状态
+  - field: order_month
+    expr: "SUBSTRING(CAST(order_date AS CHAR), 1, 7)"
+    label: 下单月份
+
+metrics:
+  - field: total_amount
+    agg: SUM
+    column: amount
+    label: 销售额
+    format: currency_cny
+  - field: order_count
+    agg: COUNT
+    column: id
+    label: 订单数
+    format: integer
+  - field: avg_amount
+    agg: AVG
+    column: amount
+    label: 平均客单价
+    format: currency_cny
+
+filters:
+  - field: order_date
+    column: order_date
+    label: 下单日期
+    type: date_range
+  - field: region
+    column: region
+    label: 销售大区
+    type: select
+    dictType: biz_region
+  - field: status
+    column: status
+    label: 订单状态
+    type: select
+    dictType: biz_order_status

@@ -12,7 +12,9 @@
    - `backend/src/main/java/io/vibeboot/modules/<biz>/` 与 `web/src/modules/<biz>/` 为业务扩展区，一个业务只需 **Entity + Repository + Controller + ModuleSpec** 4 个文件即可完成后端接入。
 3. **菜单与权限代码声明自动注册**：实现 `ModuleSpec` 接口后，系统启动自动幂等同步菜单与按钮权限并授权给超级管理员，无需手写易冲突的菜单 SQL ID。
 4. **可执行 AI 规范与自动化护栏**：内置 `AGENTS.md`、`ai/skills/` 与 ArchUnit 架构测试，确保业务层不破坏底座、不漏加权限注解、统一接口返回包装。
-5. **Phase 2 声明式报表 & BI 协议就绪**：已在 `schemas/` 中定义 `dataset.schema.json` 与 `dashboard.schema.json` 规范，后续将提供安全查询引擎与通用前端 BI 渲染器。
+5. **声明式报表 & BI 分析引擎（Phase 2 已就绪）**：
+   - 通过 `*.dataset.yml` + `*.dashboard.json` 声明数据集与看板（受 `schemas/` JSON Schema 强校验），前端通用 `DashboardRenderer` 自动渲染筛选栏、KPI 卡、ECharts 折柱饼图与支持流式 `.xlsx` 导出的报表表格，后端 `SafeQueryEngine` 自动注入行级 `@DataScope` 数据权限。
+   - 内置**“BI 配置校验台”**页面（`/bi/studio`），支持在线粘贴校验 AI 生成的 BI 配置。
 
 ---
 
