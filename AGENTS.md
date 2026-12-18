@@ -91,23 +91,25 @@
 
 ## 6. AI 硬性一致性红线（编写任何前后端代码前必读）
 
-为避免不同模块出现“分页大小不统一、对齐混乱、直接返回 Entity、水平越权”等漂移问题，**编写任何新业务前后端代码前，必须严格遵守以下两份统一规范**：
-- 前端与 UI 规范：[docs/standards/UI-STANDARD.md](docs/standards/UI-STANDARD.md)
-- Java 编码与安全规范：[docs/standards/JAVA-STANDARD.md](docs/standards/JAVA-STANDARD.md)
+为避免不同模块出现“分页大小不统一、对齐混乱、直接返回 Entity、水平越权、SQL 不兼容”等漂移问题，**编写任何新代码前请先阅读总览索引 [docs/standards/INDEX.md](docs/standards/INDEX.md)**，并严格遵守五大专项规范：
+- **Java 编码与安全规范**：[docs/standards/JAVA-STANDARD.md](docs/standards/JAVA-STANDARD.md)
+- **前端与 UI 开发规范**：[docs/standards/UI-STANDARD.md](docs/standards/UI-STANDARD.md)
+- **API 契约与文件安全规范**：[docs/standards/API-STANDARD.md](docs/standards/API-STANDARD.md)
+- **数据库建模与 Flyway 规范**：[docs/standards/DB-STANDARD.md](docs/standards/DB-STANDARD.md)
+- **声明式报表与 BI 规范**：[docs/standards/BI-STANDARD.md](docs/standards/BI-STANDARD.md)
 
 **高频强制约束速查**：
 1. **统一分页与排序**：所有列表默认 `page = 1, size = 10`，前端分页挡位 `[10, 20, 50, 100]`，服务端单页上限 `size <= 100`；默认排序 `order_no ASC` → 业务时间 `DESC` → `created_at DESC` → `id DESC` 兜底。
-2. **UI 与列表对齐**：查询区标题 `查询条件`、列表区标题 `数据列表`；所有表单/查询/详情标签左对齐且**禁止冒号**；定长字段（状态/类型/日期 `110px`/时间 `170px`）与操作列居中，数值右对齐，文本左对齐；行内按钮最多直接显示 2 个（超出进“更多”）；弹窗强制支持 `ESC` 关闭；**禁止引用任何外部 CDN 资源**；表单/详情返回列表必须保留原页码与筛选条件。
-3. **Entity 与 VO/DTO 隔离**：Controller **禁止直接返回 JPA Entity**，必须通过专用 `*VO` / `*DTO` 脱敏并剔除内部字段；金额必须用 `BigDecimal`（禁止 `new BigDecimal(double)`）；禁止使用 `java.sql.Date/Time/Timestamp`。
-4. **控制层与安全编码**：`@RequestMapping` / `@GetMapping` / `@PostMapping` 等必须填写 `name` 属性；禁止拼接 SQL；禁止信赖前端传入的 `userId`/`deptId`（必须取服务端 `CurrentUserService`）；类、字段与方法强制中文 Javadoc，方法内注释写在代码上方。
+2. **UI、三态与防连点**：查询区标题 `查询条件`、列表区标题 `数据列表`；所有标签左对齐且**禁止冒号**；定长字段（日期 `110px`/时间 `170px`/状态）与操作列居中，数值右对齐，文本左对齐；按钮带 `:loading` 防连点、危险操作二次确认、空值显示 `-`、弹窗支持 `ESC` 关闭；**禁止引用外部 CDN 与使用 `v-html`**。
+3. **API、Entity 隔离与数据库跨库兼容**：REST 路径 `/api/<module>/<resources>`，日期 `YYYY-MM-DD` / 时间 `YYYY-MM-DD HH:mm:ss`；Controller **禁止直接暴露 JPA Entity**；金额用 `BigDecimal` + `DECIMAL(18,2)`；禁用 `java.sql.Date/Time/Timestamp` 及单数据库私有 SQL 函数。
+4. **控制层、事务与安全编码**：`@RequestMapping`/`@GetMapping` 等必须填写 `name`；只读标 `@Transactional(readOnly = true)`、慢 IO 不入事务；禁拼 SQL；禁信前端传入 `userId`/`deptId`；新模块必配 4 项基线测试（401/CRUD/403/400）；类、字段与方法强制中文 Javadoc。
 
 ---
 
 ## 7. 详细 SOP 参考
 
+- 工程规范总览索引：`docs/standards/INDEX.md`
 - 新增业务模块：`ai/skills/new-module.md`
 - 新增声明式 BI 看板/报表：`ai/skills/new-bi-dashboard.md`
 - 数据库表结构变更：`ai/skills/db-migration.md`
-- UI 与交互统一规范：`docs/standards/UI-STANDARD.md`
-- Java 编码与安全规范：`docs/standards/JAVA-STANDARD.md`
 - 报表与 BI 协议：`schemas/dataset.schema.json`、`schemas/dashboard.schema.json`
