@@ -100,7 +100,7 @@
       width="720px"
       :close-on-press-escape="true"
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="92px" label-position="left">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="92px" label-position="left" require-asterisk-position="right">
         <el-divider content-position="left">订单基本信息</el-divider>
         <el-row :gutter="16">
           <el-col :span="12">

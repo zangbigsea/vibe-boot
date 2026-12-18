@@ -42,7 +42,7 @@
       width="680px"
       :close-on-press-escape="true"
     >
-      <el-form :model="form" label-width="96px" label-position="left">
+      <el-form :model="form" label-width="96px" label-position="left" require-asterisk-position="right">
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="角色编码" required>

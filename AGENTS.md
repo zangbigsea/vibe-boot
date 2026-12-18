@@ -100,8 +100,8 @@
 
 **高频强制约束速查**：
 1. **统一分页与排序**：所有列表默认 `page = 1, size = 10`，前端分页挡位 `[10, 20, 50, 100]`，服务端单页上限 `size <= 100`；默认排序 `order_no ASC` → 业务时间 `DESC` → `created_at DESC` → `id DESC` 兜底。
-2. **UI、三态与防连点**：查询区标题 `查询条件`、列表区标题 `数据列表`；所有标签左对齐且**禁止冒号**；定长字段（日期 `110px`/时间 `170px`/状态）与操作列居中，数值右对齐，文本左对齐；按钮带 `:loading` 防连点、危险操作二次确认、空值显示 `-`、弹窗支持 `ESC` 关闭；**禁止引用外部 CDN 与使用 `v-html`**。
-3. **API、Entity 隔离与数据库跨库兼容**：REST 路径 `/api/<module>/<resources>`，日期 `YYYY-MM-DD` / 时间 `YYYY-MM-DD HH:mm:ss`；Controller **禁止直接暴露 JPA Entity**；金额用 `BigDecimal` + `DECIMAL(18,2)`；禁用 `java.sql.Date/Time/Timestamp` 及单数据库私有 SQL 函数。
+2. **UI、三态与防连点**：查询区标题 `查询条件`、列表区标题 `数据列表`；所有标签左对齐且**禁止冒号**，表单必填 `*` 号置于标签右侧（`require-asterisk-position="right"`）；定长字段（日期 `110px`/时间 `170px`/状态）与操作列居中，数值右对齐，文本左对齐；按钮带 `:loading` 防连点、危险操作二次确认、空值显示 `-`、弹窗支持 `ESC` 关闭；**禁止引用外部 CDN 与使用 `v-html`**。
+3. **API、Entity 隔离与数据库跨库兼容**：REST 路径 `/api/<module>/<resources>`，纯日期统一 `yyyy-MM-dd`、时间统一 `yyyy-MM-dd HH:mm:ss`（严禁输出带 `T` 或纳秒的 ISO 字符串）；Controller **禁止直接暴露 JPA Entity**；金额用 `BigDecimal` + `DECIMAL(18,2)`；禁用 `java.sql.Date/Time/Timestamp` 及单数据库私有 SQL 函数。
 4. **控制层、事务与安全编码**：`@RequestMapping`/`@GetMapping` 等必须填写 `name`；只读标 `@Transactional(readOnly = true)`、慢 IO 不入事务；禁拼 SQL；禁信前端传入 `userId`/`deptId`；新模块必配 4 项基线测试（401/CRUD/403/400）；类、字段与方法强制中文 Javadoc。
 
 ---

@@ -75,6 +75,8 @@ class SampleOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").isNumber())
                 .andExpect(jsonPath("$.data.orderNo").value("ORD-TEST-999"))
+                .andExpect(jsonPath("$.data.orderDate").value(matchesPattern("^\\d{4}-\\d{2}-\\d{2}$")))
+                .andExpect(jsonPath("$.data.createdAt").value(matchesPattern("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$")))
                 .andReturn();
 
         long createdId = objectMapper.readTree(created.getResponse().getContentAsString())

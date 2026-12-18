@@ -70,7 +70,7 @@
     </el-col>
 
     <el-dialog v-model="typeDialog" title="新增字典类型" width="520px" :close-on-press-escape="true">
-      <el-form :model="typeForm" label-width="84px" label-position="left">
+      <el-form :model="typeForm" label-width="84px" label-position="left" require-asterisk-position="right">
         <el-form-item label="编码" required>
           <el-input v-model="typeForm.code" placeholder="请输入字典类型编码（如 biz_priority）" />
         </el-form-item>
@@ -93,7 +93,7 @@
       width="520px"
       :close-on-press-escape="true"
     >
-      <el-form :model="itemForm" label-width="84px" label-position="left">
+      <el-form :model="itemForm" label-width="84px" label-position="left" require-asterisk-position="right">
         <el-form-item label="标签名" required>
           <el-input v-model="itemForm.label" placeholder="请输入显示标签" />
         </el-form-item>

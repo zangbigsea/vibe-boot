@@ -80,7 +80,9 @@
 
 ## 4. 日期时间、集合、并发与控制语句
 
-1. **日期时间（强制）**：**严禁使用 `java.sql.Date`、`java.sql.Time`、`java.sql.Timestamp`**。统一使用 `java.time` API（`LocalDate`、`LocalDateTime`、`Instant`）。
+1. **日期时间（强制）**：
+   - **严禁使用 `java.sql.Date`、`java.sql.Time`、`java.sql.Timestamp`**，统一使用 `java.time` API（`LocalDate`、`LocalDateTime`、`Instant`）。
+   - **全局序列化格式统一**：纯日期字段（`LocalDate`）统一 **`yyyy-MM-dd`**，日期时间字段（`LocalDateTime`）统一 **`yyyy-MM-dd HH:mm:ss`**（时区 `Asia/Shanghai`），由底座 `core/common/JacksonConfig` 全局强制生效；**严禁接口输出带 `T` 或纳秒的 ISO 字符串**，业务模块禁止擅自覆盖其他格式。
 2. **集合处理（推荐）**：谨慎使用 `List.subList`（不可强转为 `ArrayList` 且不可修改原集合）；集合转数组优先使用 `list.toArray(new T[0])`。
 3. **并发与线程安全**：
    - 自定义 `ThreadLocal` 必须在 `try-finally` 中 `remove()` 清理，防止线程池内存泄漏。

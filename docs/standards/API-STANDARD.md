@@ -33,9 +33,9 @@
 
 1. **字段命名**：JSON 请求体与响应体统一使用小驼峰（`camelCase`）。
 2. **日期与时间格式（强制统一）**：
-   - 纯日期字段：统一 `YYYY-MM-DD`（Java `LocalDate`）。
-   - 日期时间字段：统一 `YYYY-MM-DD HH:mm:ss`（Java `LocalDateTime`）。
-   - 严禁部分接口返回毫秒时间戳、部分返回带 `T` 的 ISO 字符串、部分返回自定义格式。
+   - 纯日期字段：统一 **`yyyy-MM-dd`**（Java `LocalDate`，前端选择器 `value-format="YYYY-MM-DD"`）。
+   - 日期时间字段：统一 **`yyyy-MM-dd HH:mm:ss`**（Java `LocalDateTime`，时区 `Asia/Shanghai`，前端选择器 `value-format="YYYY-MM-DD HH:mm:ss"`）。
+   - 后端由 `core/common/JacksonConfig` 全局强制序列化，**严禁返回带 `T`、微秒/纳秒的 ISO 字符串或毫秒时间戳**。
 3. **金额与数值精度**：
    - 后端使用 `BigDecimal`（保留 2 位小数），严禁使用 `float`/`double` 传输或计算金额。
 4. **枚举与状态值**：
