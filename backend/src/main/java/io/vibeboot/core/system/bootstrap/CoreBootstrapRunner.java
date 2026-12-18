@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 核心底座启动初始化器（优先级 Order=1）：
@@ -40,13 +41,22 @@ public class CoreBootstrapRunner implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        SysRole superAdmin = roleRepository.findByCode("SUPER_ADMIN").orElseThrow();
+        SysRole superAdmin = roleRepository.findByCode("SUPER_ADMIN")
+                .flatMap(r -> roleRepository.findWithMenusById(r.getId()))
+                .orElseThrow();
         SysRole deptManager = roleRepository.findByCode("DEPT_MANAGER").orElseThrow();
         SysRole salesUser = roleRepository.findByCode("SALES_USER").orElseThrow();
 
-        if (superAdmin.getMenus().isEmpty()) {
-            List<SysMenu> allMenus = menuRepository.findAll();
-            superAdmin.setMenus(new HashSet<>(allMenus));
+        // 幂等补齐超级管理员对全量有效菜单与按钮权限的绑定（兼容增量 Flyway 迁移）
+        List<SysMenu> allMenus = menuRepository.findAll();
+        Set<Long> boundMenuIds = superAdmin.getMenus().stream()
+                .map(SysMenu::getId)
+                .collect(Collectors.toSet());
+        List<SysMenu> missingMenus = allMenus.stream()
+                .filter(menu -> !boundMenuIds.contains(menu.getId()))
+                .toList();
+        if (!missingMenus.isEmpty()) {
+            superAdmin.getMenus().addAll(missingMenus);
             roleRepository.save(superAdmin);
         }
 

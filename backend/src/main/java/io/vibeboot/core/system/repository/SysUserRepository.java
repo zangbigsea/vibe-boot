@@ -37,4 +37,12 @@ public interface SysUserRepository extends JpaRepository<SysUser, Long>, JpaSpec
      * @return 是否存在
      */
     boolean existsByUsername(String username);
+
+    /**
+     * 判断指定部门下是否仍存在未删除用户。
+     *
+     * @param deptId 部门 ID
+     * @return 是否存在关联用户
+     */
+    boolean existsByDeptId(Long deptId);
 }

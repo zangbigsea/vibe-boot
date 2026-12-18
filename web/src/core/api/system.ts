@@ -33,18 +33,58 @@ export interface SysDept {
   id: number
   parentId: number
   name: string
+  ancestors: string
+  orderNo: number
+  status: string
+  createdAt?: string
+}
+
+/** 组织部门树节点 */
+export interface DeptTreeNode extends SysDept {
+  children: DeptTreeNode[]
+}
+
+/** 组织部门保存请求参数 */
+export interface DeptSavePayload {
+  parentId: number
+  name: string
   orderNo: number
   status: string
 }
 
-/** 菜单权限树节点 */
-export interface MenuTreeNode {
+/** 菜单与权限平铺节点 */
+export interface SysMenu {
   id: number
+  parentId: number
   code: string
   title: string
   type: string
+  routePath?: string
+  component?: string
+  icon?: string
   permCode?: string
+  orderNo: number
+  visible: boolean
+  createdAt?: string
+}
+
+/** 菜单权限树节点 */
+export interface MenuTreeNode extends SysMenu {
   children: MenuTreeNode[]
+}
+
+/** 菜单与权限保存请求参数 */
+export interface MenuSavePayload {
+  parentId: number
+  code: string
+  title: string
+  type: string
+  routePath?: string
+  component?: string
+  icon?: string
+  permCode?: string
+  orderNo: number
+  visible: boolean
 }
 
 /** 数据字典类型 */
@@ -119,13 +159,45 @@ export const systemApi = {
   deleteRole(id: number) {
     return http.delete<never, void>(`/api/system/roles/${id}`)
   },
-  /** 查询部门列表 */
-  listDepts() {
-    return http.get<never, SysDept[]>('/api/system/depts')
+  /** 查询部门平铺列表 */
+  listDepts(params?: { keyword?: string; status?: string }) {
+    return http.get<never, SysDept[]>('/api/system/depts', { params })
+  },
+  /** 获取部门树形结构 */
+  getDeptTree(params?: { keyword?: string; status?: string }) {
+    return http.get<never, DeptTreeNode[]>('/api/system/depts/tree', { params })
+  },
+  /** 新增部门 */
+  createDept(data: DeptSavePayload) {
+    return http.post<never, SysDept>('/api/system/depts', data)
+  },
+  /** 更新部门 */
+  updateDept(id: number, data: DeptSavePayload) {
+    return http.put<never, SysDept>(`/api/system/depts/${id}`, data)
+  },
+  /** 删除部门 */
+  deleteDept(id: number) {
+    return http.delete<never, void>(`/api/system/depts/${id}`)
+  },
+  /** 查询菜单平铺列表 */
+  listMenus(params?: { keyword?: string; type?: string }) {
+    return http.get<never, SysMenu[]>('/api/system/menus', { params })
   },
   /** 获取菜单权限树 */
-  getMenuTree() {
-    return http.get<never, MenuTreeNode[]>('/api/system/menus/tree')
+  getMenuTree(params?: { keyword?: string; type?: string }) {
+    return http.get<never, MenuTreeNode[]>('/api/system/menus/tree', { params })
+  },
+  /** 新增菜单或按钮权限 */
+  createMenu(data: MenuSavePayload) {
+    return http.post<never, SysMenu>('/api/system/menus', data)
+  },
+  /** 更新菜单或按钮权限 */
+  updateMenu(id: number, data: MenuSavePayload) {
+    return http.put<never, SysMenu>(`/api/system/menus/${id}`, data)
+  },
+  /** 删除菜单或按钮权限 */
+  deleteMenu(id: number) {
+    return http.delete<never, void>(`/api/system/menus/${id}`)
   },
   /** 查询字典类型列表 */
   listDictTypes() {

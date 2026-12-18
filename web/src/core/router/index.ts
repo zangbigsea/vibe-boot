@@ -66,24 +66,29 @@ const router = createRouter({
 let dynamicRoutesRegistered = false
 
 /** 递归将后端菜单树注册为 MainLayout 下的动态子路由 */
-function registerMenuRoutes(nodes: MenuNode[]) {
+function registerMenuRoutes(nodes: MenuNode[], overwrite = false) {
   for (const node of nodes) {
     if (node.type === 'MENU' && node.routePath && node.routePath !== '/' && node.component) {
       const comp = resolveViewComponent(node.component)
-      if (comp && !router.hasRoute(node.code)) {
-        router.addRoute('MainLayout', {
-          path: node.routePath,
-          name: node.code,
-          component: comp,
-          meta: {
-            title: node.title,
-            dashboardCode: node.code.startsWith('bi_dash_') ? node.code.slice('bi_dash_'.length) : undefined
-          }
-        })
+      if (comp) {
+        if (overwrite && router.hasRoute(node.code)) {
+          router.removeRoute(node.code)
+        }
+        if (!router.hasRoute(node.code)) {
+          router.addRoute('MainLayout', {
+            path: node.routePath,
+            name: node.code,
+            component: comp,
+            meta: {
+              title: node.title,
+              dashboardCode: node.code.startsWith('bi_dash_') ? node.code.slice('bi_dash_'.length) : undefined
+            }
+          })
+        }
       }
     }
     if (node.children?.length) {
-      registerMenuRoutes(node.children)
+      registerMenuRoutes(node.children, overwrite)
     }
   }
 }
@@ -120,6 +125,12 @@ router.beforeEach(async (to) => {
 
   return true
 })
+
+/** 菜单管理变更后同步更新动态路由表 */
+export function syncMenuRoutes(nodes: MenuNode[]) {
+  registerMenuRoutes(nodes, true)
+  dynamicRoutesRegistered = true
+}
 
 /** 重置动态路由注册状态（登出或切换账号时调用） */
 export function resetDynamicRoutes() {
