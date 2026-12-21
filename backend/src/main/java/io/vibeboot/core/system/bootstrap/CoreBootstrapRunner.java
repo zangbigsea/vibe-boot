@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 
 /**
  * 核心底座启动初始化器（优先级 Order=1）：
- * 幂等初始化默认角色菜单绑定及演示用户账号（admin / manager / demo）。
+ * 幂等初始化默认角色菜单绑定及演示用户账号（admin / manager / demo / alice / bob / charlie / analyst）。
  */
 @Component
 @Order(1)
@@ -46,6 +46,8 @@ public class CoreBootstrapRunner implements ApplicationRunner {
                 .orElseThrow();
         SysRole deptManager = roleRepository.findByCode("DEPT_MANAGER").orElseThrow();
         SysRole salesUser = roleRepository.findByCode("SALES_USER").orElseThrow();
+        SysRole biAnalyst = roleRepository.findByCode("BI_ANALYST").orElse(null);
+        SysRole deptViewer = roleRepository.findByCode("DEPT_VIEWER").orElse(null);
 
         // 幂等补齐超级管理员对全量有效菜单与按钮权限的绑定（兼容增量 Flyway 迁移）
         List<SysMenu> allMenus = menuRepository.findAll();
@@ -69,11 +71,25 @@ public class CoreBootstrapRunner implements ApplicationRunner {
                 salesUser.setMenus(new HashSet<>(Set.of(home)));
                 roleRepository.save(salesUser);
             }
+            if (biAnalyst != null && biAnalyst.getMenus().isEmpty()) {
+                biAnalyst.setMenus(new HashSet<>(Set.of(home)));
+                roleRepository.save(biAnalyst);
+            }
+            if (deptViewer != null && deptViewer.getMenus().isEmpty()) {
+                deptViewer.setMenus(new HashSet<>(Set.of(home)));
+                roleRepository.save(deptViewer);
+            }
         });
 
         ensureUser("admin", "admin123", "系统管理员", 1L, superAdmin);
         ensureUser("manager", "manager123", "销售部经理", 2L, deptManager);
         ensureUser("demo", "demo123", "华东业务员", 3L, salesUser);
+        ensureUser("alice", "alice123", "华南业务员", 4L, salesUser);
+        ensureUser("bob", "bob123", "华北业务员", 5L, salesUser);
+        ensureUser("charlie", "charlie123", "西部业务员", 6L, salesUser);
+        if (biAnalyst != null) {
+            ensureUser("analyst", "analyst123", "数据分析师", 8L, biAnalyst);
+        }
     }
 
     /**

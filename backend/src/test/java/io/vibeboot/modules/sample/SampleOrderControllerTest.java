@@ -117,11 +117,11 @@ class SampleOrderControllerTest {
     void selfDataScopeUserShouldOnlySeeOwnOrdersAndBeBlockedFromOthers() throws Exception {
         String demoToken = login("demo", "demo123");
 
-        // demo（userId=3）仅拥有 2 条种子订单（ORD-2026-003 和 ORD-2026-004）
+        // demo（userId=3）仅拥有 6 条种子订单（002/006/013/018/022/029）
         mockMvc.perform(get("/api/sample/orders")
                         .header("Authorization", "Bearer " + demoToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(2));
+                .andExpect(jsonPath("$.data.total").value(6));
 
         // 订单 id=1 归属 admin（owner_id=1），demo 越权查询必须返回 403
         mockMvc.perform(get("/api/sample/orders/1")

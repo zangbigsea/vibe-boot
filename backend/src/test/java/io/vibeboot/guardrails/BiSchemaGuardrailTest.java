@@ -81,7 +81,7 @@ class BiSchemaGuardrailTest {
                 assertThat(result).isNotNull();
                 if ("chart_monthly_trend".equals(widget.getId())) {
                     SafeQueryEngine.ChartResult chart = (SafeQueryEngine.ChartResult) result;
-                    assertThat(chart.categories()).containsExactly("2026-10", "2026-11", "2026-12");
+                    assertThat(chart.categories()).containsExactly("2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12");
                 }
                 if ("chart_region_bar".equals(widget.getId())) {
                     SafeQueryEngine.ChartResult chart = (SafeQueryEngine.ChartResult) result;

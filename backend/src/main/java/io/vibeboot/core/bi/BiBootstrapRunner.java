@@ -174,7 +174,7 @@ public class BiBootstrapRunner implements ApplicationRunner {
                 });
 
         if (!businessUserMenus.isEmpty()) {
-            for (String roleCode : List.of("DEPT_MANAGER", "SALES_USER")) {
+            for (String roleCode : List.of("DEPT_MANAGER", "SALES_USER", "BI_ANALYST")) {
                 roleRepository.findByCode(roleCode)
                         .flatMap(r -> roleRepository.findWithMenusById(r.getId()))
                         .ifPresent(role -> {

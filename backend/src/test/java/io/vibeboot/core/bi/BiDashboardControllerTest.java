@@ -136,7 +136,7 @@ class BiDashboardControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("widget", kpi, "filters", Map.of()))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.value").value(473000.0))
+                .andExpect(jsonPath("$.data.value").value(2560000.0))
                 .andExpect(jsonPath("$.data.subLabel").value("已成交金额"));
 
         // 预览漏斗图

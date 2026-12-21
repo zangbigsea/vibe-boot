@@ -68,14 +68,14 @@ class BiReportControllerTest {
         String adminToken = login("admin", "admin123");
         String demoToken = login("demo", "demo123");
 
-        // 1. 分组汇总报表：管理员总金额 = 473000.00，demo 仅本人名下 = 96300.00
+        // 1. 分组汇总报表：管理员总金额 = 2560000.00，demo 仅本人名下 = 400000.00
         MvcResult adminSummary = mockMvc.perform(post("/api/bi/reports/runtime/sales_detail_report/query")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"page\":1,\"size\":10,\"filters\":{}}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reportType").value("SUMMARY"))
-                .andExpect(jsonPath("$.data.summaryRow.total_amount").value(473000.0))
+                .andExpect(jsonPath("$.data.summaryRow.total_amount").value(2560000.0))
                 .andReturn();
         assertThat(objectMapper.readTree(adminSummary.getResponse().getContentAsString())
                 .path("data").path("columns").size()).isEqualTo(6);
@@ -85,7 +85,7 @@ class BiReportControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"page\":1,\"size\":10,\"filters\":{}}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.summaryRow.total_amount").value(96300.0));
+                .andExpect(jsonPath("$.data.summaryRow.total_amount").value(400000.0));
 
         // 2. 交叉透视表：验证行/列合计与多级表头结构
         mockMvc.perform(post("/api/bi/reports/runtime/sales_region_month_pivot/query")
@@ -94,7 +94,7 @@ class BiReportControllerTest {
                         .content("{\"page\":1,\"size\":10,\"filters\":{}}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reportType").value("PIVOT"))
-                .andExpect(jsonPath("$.data.summaryRow.total_total_amount").value(473000.0));
+                .andExpect(jsonPath("$.data.summaryRow.total_total_amount").value(2560000.0));
 
         // 3. 导出多级表头 .xlsx 并校验 POI 合并区域真实存在
         MvcResult xlsxRes = mockMvc.perform(post("/api/bi/reports/runtime/sales_detail_report/export?format=xlsx")
@@ -177,8 +177,8 @@ class BiReportControllerTest {
                                 "filters", Map.of()
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(6))
-                .andExpect(jsonPath("$.data.summaryRow.amount").value(473000.0));
+                .andExpect(jsonPath("$.data.total").value(30))
+                .andExpect(jsonPath("$.data.summaryRow.amount").value(2560000.0));
 
         // 2. 新增草稿
         MvcResult createRes = mockMvc.perform(post("/api/bi/reports")

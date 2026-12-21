@@ -1,4 +1,9 @@
--- 核心底座初始化脚本：部门、角色、用户、菜单权限、数据字典与操作审计日志表
+-- VibeBoot 核心底座与低代码 BI 平台初始化脚本（H2 MODE=MySQL / MySQL 8 双库兼容）
+-- 包含：部门、角色、用户、菜单权限、数据字典、审计日志及低代码 BI 核心表结构与演示种子数据
+
+-- ============================================================================
+-- 第一部分：核心系统与 RBAC 底座表结构
+-- ============================================================================
 
 CREATE TABLE sys_dept (
     id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '部门主键ID',
@@ -116,19 +121,133 @@ CREATE TABLE sys_audit_log (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '操作发生时间'
 ) COMMENT = '系统操作审计日志表';
 
--- 初始化演示部门数据（ID 依次为 1, 2, 3）
+-- ============================================================================
+-- 第二部分：低代码 BI 平台表结构（数据集、报表、看板与发布版本快照）
+-- ============================================================================
+
+CREATE TABLE bi_dataset (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '数据集主键ID',
+    code VARCHAR(64) NOT NULL COMMENT '数据集唯一编码（全小写字母/数字/下划线）',
+    name VARCHAR(100) NOT NULL COMMENT '数据集名称',
+    description VARCHAR(500) COMMENT '数据集业务说明',
+    source_type VARCHAR(20) NOT NULL DEFAULT 'table' COMMENT '来源类型（table数据表视图 / safe_sql安全只读SQL）',
+    source_table VARCHAR(100) COMMENT '物理表名或视图名（source_type=table时使用）',
+    source_sql TEXT COMMENT '只读SQL语句（source_type=safe_sql时使用）',
+    permission VARCHAR(100) NOT NULL DEFAULT 'bi:dataset:query' COMMENT '查询该数据集所需权限码',
+    primary_date_field VARCHAR(64) COMMENT '主日期字段编码（用于自动推算同环比区间）',
+    data_scope_enabled BOOLEAN NOT NULL DEFAULT TRUE COMMENT '是否启用行级数据权限隔离',
+    dept_column VARCHAR(64) DEFAULT 'dept_id' COMMENT '部门ID物理列名',
+    user_column VARCHAR(64) DEFAULT 'owner_id' COMMENT '负责人用户ID物理列名',
+    config_json TEXT NOT NULL COMMENT '数据集结构化建模JSON（维度、指标、衍生公式、筛选器与SQL参数）',
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' COMMENT '状态（ACTIVE启用 / DISABLED停用）',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '更新时间',
+    created_by BIGINT COMMENT '创建人用户ID',
+    updated_by BIGINT COMMENT '更新人用户ID',
+    deleted BOOLEAN NOT NULL DEFAULT FALSE COMMENT '逻辑删除标记（true已删除）'
+) COMMENT = '低代码BI数据集定义表';
+
+CREATE INDEX idx_bi_dataset_code ON bi_dataset (code);
+CREATE INDEX idx_bi_dataset_status ON bi_dataset (status);
+
+CREATE TABLE bi_report (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '报表主键ID',
+    code VARCHAR(64) NOT NULL COMMENT '报表唯一编码',
+    title VARCHAR(100) NOT NULL COMMENT '报表显示标题',
+    description VARCHAR(500) COMMENT '报表业务说明',
+    dataset_code VARCHAR(64) NOT NULL COMMENT '关联数据集编码',
+    report_type VARCHAR(20) NOT NULL DEFAULT 'SUMMARY' COMMENT '报表类型（DETAIL明细表 / SUMMARY分组汇总表 / PIVOT交叉透视表）',
+    permission VARCHAR(100) NOT NULL COMMENT '访问该报表所需权限码',
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' COMMENT '发布状态（DRAFT草稿 / PUBLISHED已发布 / OFFLINE已下线）',
+    current_version INT NOT NULL DEFAULT 0 COMMENT '当前已发布版本号（0表示未发布）',
+    mount_menu BOOLEAN NOT NULL DEFAULT TRUE COMMENT '发布后是否挂载到数据分析目录菜单',
+    menu_icon VARCHAR(64) DEFAULT 'Document' COMMENT '菜单图标名称',
+    menu_order INT NOT NULL DEFAULT 20 COMMENT '菜单显示排序号',
+    draft_config_json TEXT NOT NULL COMMENT '草稿态报表配置JSON',
+    published_config_json TEXT COMMENT '已发布态报表配置JSON快照',
+    published_at TIMESTAMP COMMENT '最近一次发布时间',
+    published_by BIGINT COMMENT '最近一次发布人用户ID',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '更新时间',
+    created_by BIGINT COMMENT '创建人用户ID',
+    updated_by BIGINT COMMENT '更新人用户ID',
+    deleted BOOLEAN NOT NULL DEFAULT FALSE COMMENT '逻辑删除标记（true已删除）'
+) COMMENT = '低代码BI报表定义表';
+
+CREATE INDEX idx_bi_report_code ON bi_report (code);
+CREATE INDEX idx_bi_report_status ON bi_report (status);
+
+CREATE TABLE bi_dashboard (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '看板主键ID',
+    code VARCHAR(64) NOT NULL COMMENT '看板唯一编码',
+    title VARCHAR(100) NOT NULL COMMENT '看板显示标题',
+    description VARCHAR(500) COMMENT '看板业务说明',
+    permission VARCHAR(100) NOT NULL COMMENT '访问该看板所需权限码',
+    theme VARCHAR(20) NOT NULL DEFAULT 'LIGHT' COMMENT '看板主题模式（LIGHT浅色标准 / DARK深色大屏）',
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' COMMENT '发布状态（DRAFT草稿 / PUBLISHED已发布 / OFFLINE已下线）',
+    current_version INT NOT NULL DEFAULT 0 COMMENT '当前已发布版本号（0表示未发布）',
+    mount_menu BOOLEAN NOT NULL DEFAULT TRUE COMMENT '发布后是否挂载到数据分析目录菜单',
+    menu_icon VARCHAR(64) DEFAULT 'DataAnalysis' COMMENT '菜单图标名称',
+    menu_order INT NOT NULL DEFAULT 10 COMMENT '菜单显示排序号',
+    draft_config_json TEXT NOT NULL COMMENT '草稿态看板配置JSON',
+    published_config_json TEXT COMMENT '已发布态看板配置JSON快照',
+    published_at TIMESTAMP COMMENT '最近一次发布时间',
+    published_by BIGINT COMMENT '最近一次发布人用户ID',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '更新时间',
+    created_by BIGINT COMMENT '创建人用户ID',
+    updated_by BIGINT COMMENT '更新人用户ID',
+    deleted BOOLEAN NOT NULL DEFAULT FALSE COMMENT '逻辑删除标记（true已删除）'
+) COMMENT = '低代码BI看板定义表';
+
+CREATE INDEX idx_bi_dashboard_code ON bi_dashboard (code);
+CREATE INDEX idx_bi_dashboard_status ON bi_dashboard (status);
+
+CREATE TABLE bi_publish_version (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '发布版本快照主键ID',
+    resource_type VARCHAR(20) NOT NULL COMMENT '资源类型（REPORT报表 / DASHBOARD看板）',
+    resource_id BIGINT NOT NULL COMMENT '关联报表或看板主键ID',
+    resource_code VARCHAR(64) NOT NULL COMMENT '关联报表或看板编码',
+    version_no INT NOT NULL COMMENT '递增发布版本号（v1, v2...）',
+    title VARCHAR(100) NOT NULL COMMENT '发布时的资源标题',
+    config_json TEXT NOT NULL COMMENT '该版本完整配置JSON快照',
+    remark VARCHAR(255) COMMENT '版本发布说明',
+    published_by BIGINT COMMENT '发布人用户ID',
+    published_by_name VARCHAR(64) COMMENT '发布人显示名称',
+    published_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发布时间',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '更新时间',
+    created_by BIGINT COMMENT '创建人用户ID',
+    updated_by BIGINT COMMENT '更新人用户ID',
+    deleted BOOLEAN NOT NULL DEFAULT FALSE COMMENT '逻辑删除标记（true已删除）'
+) COMMENT = '低代码BI报表与看板发布版本快照表';
+
+CREATE INDEX idx_bi_ver_res ON bi_publish_version (resource_type, resource_id, version_no);
+
+-- ============================================================================
+-- 第三部分：初始化演示种子数据
+-- ============================================================================
+
+-- 初始化组织架构演示部门（ID 1~8，前 3 个顺序固定以兼容核心测试用例）
 INSERT INTO sys_dept (parent_id, name, ancestors, order_no, status) VALUES
     (0, '总部', '0', 1, 'ACTIVE'),
     (1, '销售部', '0,1', 2, 'ACTIVE'),
-    (2, '华东分部', '0,1,2', 3, 'ACTIVE');
+    (2, '华东分部', '0,1,2', 1, 'ACTIVE'),
+    (2, '华南分部', '0,1,2', 2, 'ACTIVE'),
+    (2, '华北分部', '0,1,2', 3, 'ACTIVE'),
+    (2, '西部分部', '0,1,2', 4, 'ACTIVE'),
+    (1, '产品技术部', '0,1', 3, 'ACTIVE'),
+    (1, '运营分析部', '0,1', 4, 'ACTIVE');
 
--- 初始化系统内置角色（ID 依次为 1, 2, 3）
+-- 初始化系统角色（ID 1~5，前 3 个为内置基础角色）
 INSERT INTO sys_role (code, name, data_scope, status, remark) VALUES
     ('SUPER_ADMIN', '超级管理员', 'ALL', 'ACTIVE', '系统内置最高权限角色'),
     ('DEPT_MANAGER', '部门经理', 'DEPT_AND_CHILD', 'ACTIVE', '可查看本部门及下级部门数据'),
-    ('SALES_USER', '业务员', 'SELF', 'ACTIVE', '仅查看本人负责的数据');
+    ('SALES_USER', '业务员', 'SELF', 'ACTIVE', '仅查看本人负责的数据'),
+    ('BI_ANALYST', '数据分析师', 'ALL', 'ACTIVE', '面向经营分析，可查看全部门数据分析内容'),
+    ('DEPT_VIEWER', '部门专员', 'DEPT', 'ACTIVE', '仅查看本部门业务数据');
 
--- 初始化系统核心菜单与按钮权限
+-- 初始化系统核心菜单与按钮权限（ID 1~23，包含已合并的部门管理与菜单管理）
 INSERT INTO sys_menu (parent_id, code, title, type, route_path, component, icon, perm_code, order_no, visible) VALUES
     (0, 'home', '工作台', 'MENU', '/', 'core/views/HomeView', 'HomeFilled', NULL, 1, TRUE),
     (0, 'system', '系统管理', 'DIR', '/system', NULL, 'Setting', NULL, 90, TRUE);
@@ -136,8 +255,10 @@ INSERT INTO sys_menu (parent_id, code, title, type, route_path, component, icon,
 INSERT INTO sys_menu (parent_id, code, title, type, route_path, component, icon, perm_code, order_no, visible) VALUES
     (2, 'system_users', '用户管理', 'MENU', '/system/users', 'core/views/system/UserManageView', 'User', 'system:user:list', 1, TRUE),
     (2, 'system_roles', '角色管理', 'MENU', '/system/roles', 'core/views/system/RoleManageView', 'Avatar', 'system:role:list', 2, TRUE),
-    (2, 'system_dicts', '字典管理', 'MENU', '/system/dicts', 'core/views/system/DictManageView', 'Collection', 'system:dict:list', 3, TRUE),
-    (2, 'system_audit', '审计日志', 'MENU', '/system/audit-logs', 'core/views/system/AuditLogView', 'Tickets', 'system:audit:list', 4, TRUE);
+    (2, 'system_depts', '部门管理', 'MENU', '/system/depts', 'core/views/system/DeptManageView', 'OfficeBuilding', 'system:dept:list', 3, TRUE),
+    (2, 'system_menus', '菜单管理', 'MENU', '/system/menus', 'core/views/system/MenuManageView', 'Menu', 'system:menu:list', 4, TRUE),
+    (2, 'system_dicts', '字典管理', 'MENU', '/system/dicts', 'core/views/system/DictManageView', 'Collection', 'system:dict:list', 5, TRUE),
+    (2, 'system_audit', '审计日志', 'MENU', '/system/audit-logs', 'core/views/system/AuditLogView', 'Tickets', 'system:audit:list', 6, TRUE);
 
 INSERT INTO sys_menu (parent_id, code, title, type, route_path, component, icon, perm_code, order_no, visible) VALUES
     (3, 'system_user_create', '新增用户', 'BUTTON', NULL, NULL, NULL, 'system:user:create', 1, FALSE),
@@ -146,16 +267,26 @@ INSERT INTO sys_menu (parent_id, code, title, type, route_path, component, icon,
     (4, 'system_role_create', '新增角色', 'BUTTON', NULL, NULL, NULL, 'system:role:create', 1, FALSE),
     (4, 'system_role_update', '编辑角色', 'BUTTON', NULL, NULL, NULL, 'system:role:update', 2, FALSE),
     (4, 'system_role_delete', '删除角色', 'BUTTON', NULL, NULL, NULL, 'system:role:delete', 3, FALSE),
-    (5, 'system_dict_create', '新增字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:create', 1, FALSE),
-    (5, 'system_dict_update', '编辑字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:update', 2, FALSE),
-    (5, 'system_dict_delete', '删除字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:delete', 3, FALSE);
+    (5, 'system_dept_create', '新增部门', 'BUTTON', NULL, NULL, NULL, 'system:dept:create', 1, FALSE),
+    (5, 'system_dept_update', '编辑部门', 'BUTTON', NULL, NULL, NULL, 'system:dept:update', 2, FALSE),
+    (5, 'system_dept_delete', '删除部门', 'BUTTON', NULL, NULL, NULL, 'system:dept:delete', 3, FALSE),
+    (6, 'system_menu_create', '新增菜单', 'BUTTON', NULL, NULL, NULL, 'system:menu:create', 1, FALSE),
+    (6, 'system_menu_update', '编辑菜单', 'BUTTON', NULL, NULL, NULL, 'system:menu:update', 2, FALSE),
+    (6, 'system_menu_delete', '删除菜单', 'BUTTON', NULL, NULL, NULL, 'system:menu:delete', 3, FALSE),
+    (7, 'system_dict_create', '新增字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:create', 1, FALSE),
+    (7, 'system_dict_update', '编辑字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:update', 2, FALSE),
+    (7, 'system_dict_delete', '删除字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:delete', 3, FALSE);
 
--- 初始化常用数据字典
+-- 初始化数据字典类型（6 组）
 INSERT INTO sys_dict_type (code, name, status, remark) VALUES
     ('sys_common_status', '通用状态', 'ACTIVE', '系统通用启用/停用状态'),
     ('biz_region', '销售大区', 'ACTIVE', '业务区域划分'),
-    ('biz_order_status', '订单状态', 'ACTIVE', '示例订单生命周期状态');
+    ('biz_order_status', '订单状态', 'ACTIVE', '示例订单生命周期状态'),
+    ('biz_customer_level', '客户等级', 'ACTIVE', '客户价值分层等级'),
+    ('biz_pay_channel', '结算方式', 'ACTIVE', '订单常用结算与收款方式'),
+    ('sys_notice_type', '通知类型', 'ACTIVE', '站内公告与消息分类');
 
+-- 初始化数据字典明细（21 项）
 INSERT INTO sys_dict_data (dict_code, label, item_value, tag_type, order_no, status) VALUES
     ('sys_common_status', '启用', 'ACTIVE', 'success', 1, 'ACTIVE'),
     ('sys_common_status', '停用', 'DISABLED', 'info', 2, 'ACTIVE'),
@@ -166,4 +297,33 @@ INSERT INTO sys_dict_data (dict_code, label, item_value, tag_type, order_no, sta
     ('biz_order_status', '待处理', 'PENDING', 'warning', 1, 'ACTIVE'),
     ('biz_order_status', '已确认', 'CONFIRMED', 'primary', 2, 'ACTIVE'),
     ('biz_order_status', '已完成', 'COMPLETED', 'success', 3, 'ACTIVE'),
-    ('biz_order_status', '已取消', 'CANCELLED', 'info', 4, 'ACTIVE');
+    ('biz_order_status', '已取消', 'CANCELLED', 'info', 4, 'ACTIVE'),
+    ('biz_customer_level', '战略客户', 'STRATEGIC', 'danger', 1, 'ACTIVE'),
+    ('biz_customer_level', '核心客户', 'KEY', 'primary', 2, 'ACTIVE'),
+    ('biz_customer_level', '成长客户', 'GROWTH', 'success', 3, 'ACTIVE'),
+    ('biz_customer_level', '普通客户', 'NORMAL', 'info', 4, 'ACTIVE'),
+    ('biz_pay_channel', '对公转账', 'BANK_TRANSFER', 'primary', 1, 'ACTIVE'),
+    ('biz_pay_channel', '在线支付', 'ONLINE_PAY', 'success', 2, 'ACTIVE'),
+    ('biz_pay_channel', '信用账期', 'CREDIT_TERM', 'warning', 3, 'ACTIVE'),
+    ('sys_notice_type', '系统公告', 'ANNOUNCEMENT', 'primary', 1, 'ACTIVE'),
+    ('sys_notice_type', '版本更新', 'RELEASE', 'success', 2, 'ACTIVE'),
+    ('sys_notice_type', '安全提醒', 'SECURITY', 'danger', 3, 'ACTIVE'),
+    ('sys_notice_type', '运维通知', 'OPS', 'warning', 4, 'ACTIVE');
+
+-- 初始化操作审计日志演示数据（15 条，便于开箱演示列表检索与分页）
+INSERT INTO sys_audit_log (user_id, username, action, http_method, request_path, status, duration_ms, error_msg, created_at) VALUES
+    (1, 'admin', '用户登录', 'POST', '/api/auth/login', 200, 128, NULL, '2026-12-15 09:10:00'),
+    (1, 'admin', '新增部门', 'POST', '/api/system/depts', 200, 42, NULL, '2026-12-15 09:32:18'),
+    (1, 'admin', '新增角色', 'POST', '/api/system/roles', 200, 38, NULL, '2026-12-15 10:05:44'),
+    (1, 'admin', '新增字典类型', 'POST', '/api/system/dicts/types', 200, 29, NULL, '2026-12-16 11:20:10'),
+    (1, 'admin', '新增字典项', 'POST', '/api/system/dicts/biz_customer_level/items', 200, 24, NULL, '2026-12-16 11:24:36'),
+    (2, 'manager', '用户登录', 'POST', '/api/auth/login', 200, 115, NULL, '2026-12-17 08:55:12'),
+    (2, 'manager', '新增示例订单', 'POST', '/api/sample/orders', 200, 56, NULL, '2026-12-17 10:12:08'),
+    (3, 'demo', '用户登录', 'POST', '/api/auth/login', 200, 108, NULL, '2026-12-17 13:40:25'),
+    (3, 'demo', '更新示例订单', 'PUT', '/api/sample/orders/29', 200, 47, NULL, '2026-12-17 14:08:52'),
+    (4, 'alice', '用户登录', 'POST', '/api/auth/login', 200, 119, NULL, '2026-12-18 09:03:17'),
+    (4, 'alice', '新增示例订单', 'POST', '/api/sample/orders', 200, 51, NULL, '2026-12-18 11:15:40'),
+    (5, 'bob', '用户登录', 'POST', '/api/auth/login', 200, 122, NULL, '2026-12-19 09:20:03'),
+    (1, 'admin', '发布 BI 报表', 'POST', '/api/bi/reports/1/publish', 200, 94, NULL, '2026-12-19 15:42:11'),
+    (1, 'admin', '发布 BI 看板', 'POST', '/api/bi/dashboards/manage/1/publish', 200, 136, NULL, '2026-12-20 10:18:30'),
+    (1, 'admin', '更新菜单权限', 'PUT', '/api/system/menus/6', 200, 39, NULL, '2026-12-20 17:45:00');

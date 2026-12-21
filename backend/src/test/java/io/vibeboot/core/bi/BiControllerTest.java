@@ -56,7 +56,7 @@ class BiControllerTest {
                 .andExpect(jsonPath("$.data.menus[*].code", hasItem("bi")))
                 .andExpect(jsonPath("$.data.menus[*].code", not(hasItem("bi_studio_dir"))));
 
-        // 管理员拥有全部 6 笔订单权限（总额 = 473000.00）
+        // 管理员拥有全部 30 笔订单权限（总额 = 2560000.00）
         MvcResult adminRes = mockMvc.perform(post("/api/bi/query/sales_overview/kpi_revenue")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -65,9 +65,9 @@ class BiControllerTest {
                 .andReturn();
         double adminTotal = objectMapper.readTree(adminRes.getResponse().getContentAsString())
                 .path("data").path("value").asDouble();
-        assertThat(adminTotal).isEqualTo(473000.0);
+        assertThat(adminTotal).isEqualTo(2560000.0);
 
-        // demo 仅本人数据权限，仅统计本人名下 2 笔订单（54000 + 42300 = 96300.00）
+        // demo 仅本人数据权限，仅统计本人名下 6 笔订单（总额 = 400000.00）
         MvcResult demoRes = mockMvc.perform(post("/api/bi/query/sales_overview/kpi_revenue")
                         .header("Authorization", "Bearer " + demoToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -76,7 +76,7 @@ class BiControllerTest {
                 .andReturn();
         double demoTotal = objectMapper.readTree(demoRes.getResponse().getContentAsString())
                 .path("data").path("value").asDouble();
-        assertThat(demoTotal).isEqualTo(96300.0);
+        assertThat(demoTotal).isEqualTo(400000.0);
     }
 
     /**
