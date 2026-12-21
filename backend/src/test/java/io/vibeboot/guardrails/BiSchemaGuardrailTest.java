@@ -74,11 +74,20 @@ class BiSchemaGuardrailTest {
 
         for (BiDashboardEntity entity : publishedDashboards) {
             DashboardSpec dashboard = objectMapper.readValue(entity.getPublishedConfigJson(), DashboardSpec.class);
-            for (DashboardSpec.WidgetSpec widget : dashboard.getWidgets()) {
+            for (DashboardSpec.WidgetSpec widget : dashboard.flattenDataWidgets()) {
                 DatasetSpec ds = datasetService.getSpecByCode(widget.getDataset());
                 assertThat(ds.getPermission()).isNotBlank();
                 Object result = safeQueryEngine.executeWidgetForUser(dashboard, widget, Map.of(), syntheticAdmin);
                 assertThat(result).isNotNull();
+                if ("chart_monthly_trend".equals(widget.getId())) {
+                    SafeQueryEngine.ChartResult chart = (SafeQueryEngine.ChartResult) result;
+                    assertThat(chart.categories()).containsExactly("2026-10", "2026-11", "2026-12");
+                }
+                if ("chart_region_bar".equals(widget.getId())) {
+                    SafeQueryEngine.ChartResult chart = (SafeQueryEngine.ChartResult) result;
+                    assertThat(chart.categories()).contains("华东");
+                    assertThat(chart.rawCategories()).contains("EAST");
+                }
             }
         }
 
@@ -111,5 +120,7 @@ class BiSchemaGuardrailTest {
         );
         assertThat(preview.kpis()).isNotEmpty();
         assertThat(preview.rows()).isNotEmpty();
+        assertThat(String.valueOf(preview.rows().get(0).get("order_week"))).startsWith("2026-W");
+        assertThat(String.valueOf(preview.rows().get(0).get("order_month"))).startsWith("2026-11");
     }
 }

@@ -478,32 +478,72 @@ public class BiBootstrapRunner implements ApplicationRunner {
 
         spec.setGlobalFilters(List.of(fDate, fRegion, fStatus));
 
-        DashboardSpec.WidgetSpec w1 = widget("kpi_revenue", "kpi", "总销售额", 4, "sales_summary");
+        DashboardSpec.WidgetSpec w1 = widget("kpi_revenue", "kpi", "总销售额", 3, "sales_summary");
         w1.setMetric("total_amount");
+        w1.setSubMetric("completed_amount");
 
-        DashboardSpec.WidgetSpec w2 = widget("kpi_orders", "kpi", "订单总数", 4, "sales_summary");
+        DashboardSpec.WidgetSpec w2 = widget("kpi_orders", "kpi", "订单总数", 3, "sales_summary");
         w2.setMetric("order_count");
 
-        DashboardSpec.WidgetSpec w3 = widget("kpi_avg_order", "kpi", "平均客单价", 4, "sales_summary");
+        DashboardSpec.WidgetSpec w3 = widget("kpi_avg_order", "kpi", "平均客单价", 3, "sales_summary");
         w3.setMetric("avg_amount");
+
+        DashboardSpec.WidgetSpec wGauge = widget("gauge_completed_rate", "gauge", "成交金额占比", 3, "sales_summary");
+        wGauge.setMetric("completed_rate");
+        wGauge.setTargetValue(java.math.BigDecimal.ONE);
+        wGauge.getGrid().setHeight(150);
 
         DashboardSpec.WidgetSpec w4 = widget("chart_region_bar", "bar", "各大区销售额对比", 7, "sales_summary");
         w4.setXAxis("region");
         w4.setSeries(List.of("total_amount"));
+        w4.setCrossFilterEnabled(true);
+        DashboardSpec.DrillDownConfig drill = new DashboardSpec.DrillDownConfig();
+        drill.setEnabled(true);
+        drill.setReportCode("sales_detail_report");
+        drill.setTargetField("region");
+        w4.setDrillDown(drill);
 
         DashboardSpec.WidgetSpec w5 = widget("chart_status_pie", "pie", "订单状态分布", 5, "sales_summary");
         w5.setDimension("status");
         w5.setMetric("order_count");
+        w5.setCrossFilterEnabled(true);
+        w5.getChartStyle().setDonut(true);
 
         DashboardSpec.WidgetSpec w6 = widget("chart_monthly_trend", "line", "月度销售趋势", 12, "sales_summary");
         w6.setXAxis("order_month");
         w6.setSeries(List.of("total_amount", "order_count"));
+        w6.getChartStyle().setArea(true);
+        w6.getChartStyle().setSmooth(true);
 
         DashboardSpec.WidgetSpec w7 = widget("table_detail", "table", "大区与状态汇总明细报表", 12, "sales_summary");
         w7.setColumns(List.of("region", "status", "order_count", "total_amount", "avg_amount", "completed_rate"));
         w7.setExportable(true);
 
-        spec.setWidgets(List.of(w1, w2, w3, w4, w5, w6, w7));
+        DashboardSpec.WidgetSpec embeddedPivot = new DashboardSpec.WidgetSpec();
+        embeddedPivot.setId("embed_pivot_report");
+        embeddedPivot.setType("report");
+        embeddedPivot.setTitle("大区月度销售透视表");
+        embeddedPivot.getGrid().setColSpan(12);
+        embeddedPivot.setReportCode("sales_region_month_pivot");
+
+        DashboardSpec.TabPaneSpec tab1 = new DashboardSpec.TabPaneSpec();
+        tab1.setId("tab_summary");
+        tab1.setLabel("汇总明细");
+        tab1.setWidgets(List.of(w7));
+
+        DashboardSpec.TabPaneSpec tab2 = new DashboardSpec.TabPaneSpec();
+        tab2.setId("tab_pivot");
+        tab2.setLabel("交叉透视报表");
+        tab2.setWidgets(List.of(embeddedPivot));
+
+        DashboardSpec.WidgetSpec wTabs = new DashboardSpec.WidgetSpec();
+        wTabs.setId("tabs_detail_analysis");
+        wTabs.setType("tabs");
+        wTabs.setTitle("多维明细与透视分析");
+        wTabs.getGrid().setColSpan(12);
+        wTabs.setTabs(List.of(tab1, tab2));
+
+        spec.setWidgets(List.of(w1, w2, w3, wGauge, w4, w5, w6, wTabs));
 
         String configJson = writeJson(spec);
         LocalDateTime now = LocalDateTime.now();

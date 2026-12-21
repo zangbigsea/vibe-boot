@@ -7,6 +7,8 @@ import io.vibeboot.core.bi.model.DashboardSpec;
 import io.vibeboot.core.bi.model.DatasetSpec;
 import io.vibeboot.core.common.BizException;
 import io.vibeboot.core.common.ErrorCode;
+import io.vibeboot.core.system.entity.SysDictData;
+import io.vibeboot.core.system.repository.SysDictDataRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -39,6 +41,7 @@ public class SafeQueryEngine {
     private final CurrentUserService currentUserService;
     private final BiDatasetService datasetService;
     private final BiMetadataService metadataService;
+    private final SysDictDataRepository dictDataRepository;
 
     /**
      * 为当前登录用户执行指定看板组件的数据查询。
@@ -92,9 +95,9 @@ public class SafeQueryEngine {
             CurrentUser user
     ) {
         return switch (widget.getType()) {
-            case "kpi" -> queryKpi(dataset, widget, filters, user);
+            case "kpi", "gauge" -> queryKpi(dataset, widget, filters, user);
             case "bar", "line" -> queryBarOrLine(dataset, widget, filters, user);
-            case "pie" -> queryPie(dataset, widget, filters, user);
+            case "pie", "funnel" -> queryPie(dataset, widget, filters, user);
             case "table" -> queryTable(dataset, widget, filters, user, TABLE_ROW_LIMIT);
             default -> throw new BizException(ErrorCode.BAD_REQUEST, "不支持的 BI 组件类型: " + widget.getType());
         };
@@ -196,15 +199,25 @@ public class SafeQueryEngine {
         DatasetSpec.MetricDef metric = findMetric(dataset, widget.getMetric());
         String compareType = widget.getCompareType() != null ? widget.getCompareType().toUpperCase() : "NONE";
 
+        String subLabel = null;
+        Object subValue = null;
+        String subFormat = null;
+        if (widget.getSubMetric() != null && !widget.getSubMetric().isBlank()) {
+            DatasetSpec.MetricDef subDef = findMetric(dataset, widget.getSubMetric());
+            subLabel = subDef.getLabel();
+            subFormat = subDef.getFormat();
+            subValue = evaluateSingleMetric(dataset, subDef, filters, user);
+        }
+
         if ("NONE".equals(compareType) || compareType.isBlank()) {
             BigDecimal currentVal = evaluateSingleMetric(dataset, metric, filters, user);
-            return new KpiResult(metric.getLabel(), currentVal, metric.getFormat());
+            return new KpiResult(metric.getLabel(), currentVal, metric.getFormat(), null, null, null, null, subLabel, subValue, subFormat);
         }
 
         DateWindowPair windowPair = resolveCompareWindows(dataset, filters, compareType);
         if (windowPair == null) {
             BigDecimal currentVal = evaluateSingleMetric(dataset, metric, filters, user);
-            return new KpiResult(metric.getLabel(), currentVal, metric.getFormat(), compareType, null, null, null);
+            return new KpiResult(metric.getLabel(), currentVal, metric.getFormat(), compareType, null, null, null, subLabel, subValue, subFormat);
         }
 
         Map<String, Object> currentFilters = withDateWindow(filters, windowPair.filterField(), windowPair.currentStart(), windowPair.currentEnd());
@@ -224,7 +237,10 @@ public class SafeQueryEngine {
                 compareType,
                 prevVal,
                 delta,
-                growthRate
+                growthRate,
+                subLabel,
+                subValue,
+                subFormat
         );
     }
 
@@ -299,15 +315,19 @@ public class SafeQueryEngine {
         }
         String sql = select + " " + fromAndWhere + " GROUP BY " + dimSql + " ORDER BY category ASC";
 
+        Map<String, String> dimDict = loadDictMap(dim.getDictType());
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params);
         List<String> categories = new ArrayList<>();
+        List<String> rawCategories = new ArrayList<>();
         List<List<Object>> seriesData = new ArrayList<>();
         for (int i = 0; i < requestedMetrics.size(); i++) {
             seriesData.add(new ArrayList<>());
         }
 
         for (Map<String, Object> row : rows) {
-            categories.add(String.valueOf(findCaseInsensitive(row, "category")));
+            String rawCat = String.valueOf(findCaseInsensitive(row, "category"));
+            rawCategories.add(rawCat);
+            categories.add(dimDict.getOrDefault(rawCat, rawCat));
             Map<String, BigDecimal> rowBaseValues = extractBaseMetricRowValues(baseMetrics, row, "m");
             for (int i = 0; i < requestedMetrics.size(); i++) {
                 DatasetSpec.MetricDef m = requestedMetrics.get(i);
@@ -320,7 +340,7 @@ public class SafeQueryEngine {
             DatasetSpec.MetricDef m = requestedMetrics.get(i);
             series.add(new ChartSeries(m.getField(), m.getLabel(), m.getFormat(), seriesData.get(i)));
         }
-        return new ChartResult(categories, series);
+        return new ChartResult(categories, rawCategories, series);
     }
 
     /**
@@ -347,12 +367,14 @@ public class SafeQueryEngine {
         }
         String sql = select + " " + fromAndWhere + " GROUP BY " + dimSql;
 
+        Map<String, String> dimDict = loadDictMap(dim.getDictType());
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params);
         List<PieItem> items = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows) {
             Map<String, BigDecimal> rowBaseValues = extractBaseMetricRowValues(baseMetrics, row, "m");
             BigDecimal val = computeMetricValue(metric, rowBaseValues);
-            items.add(new PieItem(String.valueOf(findCaseInsensitive(row, "name")), val));
+            String rawName = String.valueOf(findCaseInsensitive(row, "name"));
+            items.add(new PieItem(dimDict.getOrDefault(rawName, rawName), rawName, val));
         }
         items.sort((a, b) -> toBigDecimal(b.value()).compareTo(toBigDecimal(a.value())));
         return new PieResult(metric.getLabel(), metric.getFormat(), items);
@@ -372,6 +394,7 @@ public class SafeQueryEngine {
         List<DatasetSpec.DimensionDef> selectedDims = new ArrayList<>();
         List<DatasetSpec.MetricDef> selectedMetrics = new ArrayList<>();
 
+        Map<String, Map<String, String>> dictLabels = new LinkedHashMap<>();
         for (String colField : widget.getColumns()) {
             Optional<DatasetSpec.DimensionDef> dimOpt = dataset.getDimensions().stream()
                     .filter(d -> d.getField().equals(colField))
@@ -379,12 +402,17 @@ public class SafeQueryEngine {
             if (dimOpt.isPresent()) {
                 DatasetSpec.DimensionDef dim = dimOpt.get();
                 selectedDims.add(dim);
-                columnMetas.add(new ColumnMeta(dim.getField(), dim.getLabel(), "dimension", "text"));
+                String dictType = dim.getDictType() != null && !dim.getDictType().isBlank()
+                        ? dim.getDictType().trim() : null;
+                if (dictType != null) {
+                    dictLabels.computeIfAbsent(dictType, this::loadDictMap);
+                }
+                columnMetas.add(new ColumnMeta(dim.getField(), dim.getLabel(), "dimension", "text", dictType));
                 continue;
             }
             DatasetSpec.MetricDef metric = findMetric(dataset, colField);
             selectedMetrics.add(metric);
-            columnMetas.add(new ColumnMeta(metric.getField(), metric.getLabel(), "metric", metric.getFormat()));
+            columnMetas.add(new ColumnMeta(metric.getField(), metric.getLabel(), "metric", metric.getFormat(), null));
         }
 
         if (columnMetas.isEmpty()) {
@@ -437,7 +465,7 @@ public class SafeQueryEngine {
             }
             normalizedRows.add(item);
         }
-        return new TableResult(columnMetas, normalizedRows);
+        return new TableResult(columnMetas, normalizedRows, dictLabels);
     }
 
     /**
@@ -591,13 +619,13 @@ public class SafeQueryEngine {
         String granularity = dim.getDateGranularity() != null ? dim.getDateGranularity().toUpperCase() : "NONE";
         if (!"NONE".equals(granularity) && !granularity.isBlank()) {
             return switch (granularity) {
-                case "DAY" -> "SUBSTRING(CAST(" + col + " AS CHAR), 1, 10)";
-                case "MONTH" -> "SUBSTRING(CAST(" + col + " AS CHAR), 1, 7)";
-                case "YEAR" -> "SUBSTRING(CAST(" + col + " AS CHAR), 1, 4)";
-                case "WEEK" -> "CONCAT(CAST(EXTRACT(YEAR FROM " + col + ") AS CHAR), '-W', "
+                case "DAY" -> "SUBSTRING(CAST(" + col + " AS CHAR(32)), 1, 10)";
+                case "MONTH" -> "SUBSTRING(CAST(" + col + " AS CHAR(32)), 1, 7)";
+                case "YEAR" -> "SUBSTRING(CAST(" + col + " AS CHAR(32)), 1, 4)";
+                case "WEEK" -> "CONCAT(CAST(EXTRACT(YEAR FROM " + col + ") AS CHAR(10)), '-W', "
                         + "CASE WHEN EXTRACT(WEEK FROM " + col + ") < 10 "
-                        + "THEN CONCAT('0', CAST(EXTRACT(WEEK FROM " + col + ") AS CHAR)) "
-                        + "ELSE CAST(EXTRACT(WEEK FROM " + col + ") AS CHAR) END)";
+                        + "THEN CONCAT('0', CAST(EXTRACT(WEEK FROM " + col + ") AS CHAR(10))) "
+                        + "ELSE CAST(EXTRACT(WEEK FROM " + col + ") AS CHAR(10)) END)";
                 default -> throw new BizException(ErrorCode.BAD_REQUEST, "不支持的日期粒度: " + granularity);
             };
         }
@@ -905,7 +933,7 @@ public class SafeQueryEngine {
     ) {
     }
 
-    /** KPI 单值卡片查询结果（兼容无同环比与含同环比两种返回形式） */
+    /** KPI 单值卡片与仪表盘查询结果（兼容无同环比、同环比与副指标返回形式） */
     public record KpiResult(
             String label,
             Object value,
@@ -913,11 +941,27 @@ public class SafeQueryEngine {
             String compareType,
             Object previousValue,
             Object delta,
-            BigDecimal growthRate
+            BigDecimal growthRate,
+            String subLabel,
+            Object subValue,
+            String subFormat
     ) {
-        /** 构造基础 KPI 查询结果（无同环比对比字段） */
+        /** 构造基础 KPI 查询结果（无同环比对比与副指标字段） */
         public KpiResult(String label, Object value, String format) {
-            this(label, value, format, null, null, null, null);
+            this(label, value, format, null, null, null, null, null, null, null);
+        }
+
+        /** 构造含同环比对比字段的 KPI 查询结果 */
+        public KpiResult(
+                String label,
+                Object value,
+                String format,
+                String compareType,
+                Object previousValue,
+                Object delta,
+                BigDecimal growthRate
+        ) {
+            this(label, value, format, compareType, previousValue, delta, growthRate, null, null, null);
         }
     }
 
@@ -925,12 +969,37 @@ public class SafeQueryEngine {
     public record ChartSeries(String field, String label, String format, List<Object> data) {
     }
 
-    /** 折线图/柱状图查询结果 */
-    public record ChartResult(List<String> categories, List<ChartSeries> series) {
+    /**
+     * 按字典类型编码加载启用状态的字典值与中文标签映射（空值安全返回空 Map）。
+     */
+    private Map<String, String> loadDictMap(String dictType) {
+        if (dictType == null || dictType.isBlank()) {
+            return Map.of();
+        }
+        List<SysDictData> items = dictDataRepository.findByDictCodeOrderByOrderNoAscIdAsc(dictType.trim());
+        Map<String, String> map = new LinkedHashMap<>();
+        for (SysDictData item : items) {
+            if ("ACTIVE".equalsIgnoreCase(item.getStatus())) {
+                map.put(item.getItemValue(), item.getLabel());
+            }
+        }
+        return map;
     }
 
-    /** 饼图单项数据 */
-    public record PieItem(String name, Object value) {
+    /** 折线图/柱状图查询结果（categories 为中文展示标签，rawCategories 为原始编码） */
+    public record ChartResult(List<String> categories, List<String> rawCategories, List<ChartSeries> series) {
+        /** 兼容无 rawCategories 的构造器 */
+        public ChartResult(List<String> categories, List<ChartSeries> series) {
+            this(categories, categories, series);
+        }
+    }
+
+    /** 饼图/漏斗图单项数据（name 为中文展示标签，rawName 为原始编码） */
+    public record PieItem(String name, String rawName, Object value) {
+        /** 兼容无 rawName 的构造器 */
+        public PieItem(String name, Object value) {
+            this(name, name, value);
+        }
     }
 
     /** 饼图查询结果 */
@@ -938,11 +1007,23 @@ public class SafeQueryEngine {
     }
 
     /** 表格列元数据 */
-    public record ColumnMeta(String field, String label, String kind, String format) {
+    public record ColumnMeta(String field, String label, String kind, String format, String dictType) {
+        /** 兼容无 dictType 的构造器 */
+        public ColumnMeta(String field, String label, String kind, String format) {
+            this(field, label, kind, format, null);
+        }
     }
 
     /** 报表表格查询结果 */
-    public record TableResult(List<ColumnMeta> columns, List<Map<String, Object>> rows) {
+    public record TableResult(
+            List<ColumnMeta> columns,
+            List<Map<String, Object>> rows,
+            Map<String, Map<String, String>> dictLabels
+    ) {
+        /** 兼容无 dictLabels 的构造器 */
+        public TableResult(List<ColumnMeta> columns, List<Map<String, Object>> rows) {
+            this(columns, rows, Map.of());
+        }
     }
 
     /** 数据集在线试跑预览结果 */

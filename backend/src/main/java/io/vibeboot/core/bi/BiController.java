@@ -103,7 +103,7 @@ public class BiController {
         StpUtil.checkPermission(dashboard.getPermission());
 
         Map<String, Map<String, String>> datasetFieldLabels = new LinkedHashMap<>();
-        for (DashboardSpec.WidgetSpec w : dashboard.getWidgets()) {
+        for (DashboardSpec.WidgetSpec w : dashboard.flattenDataWidgets()) {
             if (w.getDataset() == null || w.getDataset().isBlank()) {
                 continue;
             }
@@ -199,10 +199,11 @@ public class BiController {
     }
 
     private DashboardSpec.WidgetSpec findWidget(DashboardSpec dashboard, String widgetId) {
-        return dashboard.getWidgets().stream()
-                .filter(w -> w.getId().equals(widgetId))
-                .findFirst()
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "未找到看板组件: " + widgetId));
+        DashboardSpec.WidgetSpec found = dashboard.findWidgetById(widgetId);
+        if (found == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "未找到看板组件: " + widgetId);
+        }
+        return found;
     }
 
     /** 看板摘要信息 */

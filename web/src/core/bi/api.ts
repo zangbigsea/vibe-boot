@@ -12,20 +12,66 @@ export interface GlobalFilterDef {
   defaultPreset?: string
 }
 
+/** 图表样式增强配置 */
+export interface ChartStyleConfig {
+  stacked?: boolean
+  horizontal?: boolean
+  area?: boolean
+  smooth?: boolean
+  donut?: boolean
+}
+
+/** 图表点击下钻报表配置 */
+export interface DrillDownConfig {
+  enabled?: boolean
+  reportCode?: string
+  targetField?: string
+}
+
+/** 多 Tab 容器页签定义 */
+export interface TabPaneSpec {
+  id: string
+  label: string
+  widgets: WidgetSpec[]
+}
+
+/** 看板支持的全量组件类型 */
+export type DashboardWidgetType =
+  | 'kpi'
+  | 'bar'
+  | 'line'
+  | 'pie'
+  | 'funnel'
+  | 'gauge'
+  | 'table'
+  | 'report'
+  | 'text'
+  | 'tabs'
+
 /** 看板单个组件定义 */
 export interface WidgetSpec {
   id: string
-  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table'
+  type: DashboardWidgetType
   title: string
   grid: { colSpan: number; height?: number }
-  dataset: string
+  dataset?: string
   metric?: string
+  subMetric?: string
+  targetValue?: number
   compareType?: 'NONE' | 'YOY' | 'MOM' | 'PREV_PERIOD'
   dimension?: string
   xAxis?: string
   series?: string[]
   columns?: string[]
   exportable?: boolean
+  chartStyle?: ChartStyleConfig
+  reportCode?: string
+  textContent?: string
+  textAlign?: 'left' | 'center' | 'right'
+  accentColor?: string
+  tabs?: TabPaneSpec[]
+  crossFilterEnabled?: boolean
+  drillDown?: DrillDownConfig
 }
 
 /** 看板完整定义 */
@@ -35,6 +81,7 @@ export interface DashboardSpec {
   description?: string
   permission: string
   theme?: 'LIGHT' | 'DARK'
+  refreshIntervalSeconds?: number
   globalFilters?: GlobalFilterDef[]
   widgets: WidgetSpec[]
 }
@@ -45,7 +92,7 @@ export interface DashboardDetailVO {
   datasetFieldLabels: Record<string, Record<string, string>>
 }
 
-/** KPI 单值卡片查询结果 */
+/** KPI 单值卡片与仪表盘查询结果 */
 export interface KpiResult {
   label: string
   value: number | string
@@ -54,6 +101,9 @@ export interface KpiResult {
   previousValue?: number | string | null
   delta?: number | string | null
   growthRate?: number | null
+  subLabel?: string | null
+  subValue?: number | string | null
+  subFormat?: string | null
 }
 
 /** 折线图/柱状图序列 */
@@ -67,12 +117,14 @@ export interface ChartSeries {
 /** 折线图/柱状图查询结果 */
 export interface ChartResult {
   categories: string[]
+  rawCategories?: string[]
   series: ChartSeries[]
 }
 
 /** 饼图单项 */
 export interface PieItem {
   name: string
+  rawName?: string
   value: number | string
 }
 
@@ -89,12 +141,14 @@ export interface ColumnMeta {
   label: string
   kind: string
   format: string
+  dictType?: string | null
 }
 
 /** 表格查询结果 */
 export interface TableResult {
   columns: ColumnMeta[]
   rows: Record<string, unknown>[]
+  dictLabels?: Record<string, Record<string, string>>
 }
 
 /** 看板摘要 */
@@ -421,6 +475,50 @@ export interface RoleOptionVO {
   dataScope: string
 }
 
+/** 看板管理完整编辑详情 */
+export interface DashboardDetailManageVO {
+  id: number
+  code: string
+  title: string
+  description?: string
+  permission: string
+  theme: 'LIGHT' | 'DARK'
+  refreshIntervalSeconds: number
+  status: 'DRAFT' | 'PUBLISHED' | 'OFFLINE'
+  currentVersion: number
+  mountMenu: boolean
+  menuIcon: string
+  menuOrder: number
+  globalFilters: GlobalFilterDef[]
+  widgets: WidgetSpec[]
+  authorizedRoleIds: number[]
+  publishedAt?: string
+  updatedAt: string
+}
+
+/** 看板新增/保存草稿请求 */
+export interface DashboardSaveReq {
+  code: string
+  title: string
+  description?: string
+  permission: string
+  theme: 'LIGHT' | 'DARK'
+  refreshIntervalSeconds: number
+  mountMenu: boolean
+  menuIcon: string
+  menuOrder: number
+  globalFilters: GlobalFilterDef[]
+  widgets: WidgetSpec[]
+}
+
+/** 已发布报表下拉选项 */
+export interface PublishedReportOptionVO {
+  code: string
+  title: string
+  datasetCode: string
+  reportType: string
+}
+
 /** 低代码 BI 前端 API 集合 */
 export const biApi = {
   /** 查询当前用户可访问的已发布看板列表 */
@@ -616,6 +714,83 @@ export const biApi = {
       responseType: 'blob'
     })
     triggerBlobDownload(blob, `${fileName || code}.${format}`)
+  },
+
+  /** 分页查询看板管理列表 */
+  listDashboardManagePage(params: {
+    page: number
+    size: number
+    keyword?: string
+    theme?: string
+    status?: string
+  }) {
+    return http.get<never, PageResult<DashboardManageVO>>('/api/bi/dashboards/manage', { params })
+  },
+  /** 查询看板发布可授权角色 */
+  listDashboardRoles() {
+    return http.get<never, RoleOptionVO[]>('/api/bi/dashboards/manage/roles')
+  },
+  /** 查询已发布报表选项（供嵌入与下钻配置） */
+  listPublishedReportsForDashboard() {
+    return http.get<never, PublishedReportOptionVO[]>('/api/bi/dashboards/manage/published-reports')
+  },
+  /** 获取看板编辑详情 */
+  getDashboardManageDetail(id: number) {
+    return http.get<never, DashboardDetailManageVO>(`/api/bi/dashboards/manage/${id}`)
+  },
+  /** 新增看板草稿 */
+  createDashboard(data: DashboardSaveReq) {
+    return http.post<never, DashboardDetailManageVO>('/api/bi/dashboards/manage', data)
+  },
+  /** 更新看板草稿 */
+  updateDashboard(id: number, data: DashboardSaveReq) {
+    return http.put<never, DashboardDetailManageVO>(`/api/bi/dashboards/manage/${id}`, data)
+  },
+  /** 删除看板 */
+  deleteDashboard(id: number) {
+    return http.delete<never, void>(`/api/bi/dashboards/manage/${id}`)
+  },
+  /** 复制看板 */
+  cloneDashboard(id: number, data: { newCode: string; newTitle?: string }) {
+    return http.post<never, DashboardDetailManageVO>(`/api/bi/dashboards/manage/${id}/clone`, data)
+  },
+  /** 发布看板并同步菜单授权 */
+  publishDashboard(
+    id: number,
+    data: {
+      remark?: string
+      mountMenu?: boolean
+      menuIcon?: string
+      menuOrder?: number
+      permission?: string
+      authorizedRoleIds?: number[]
+    }
+  ) {
+    return http.post<never, DashboardDetailManageVO>(`/api/bi/dashboards/manage/${id}/publish`, data)
+  },
+  /** 下线看板 */
+  offlineDashboard(id: number) {
+    return http.post<never, DashboardDetailManageVO>(`/api/bi/dashboards/manage/${id}/offline`)
+  },
+  /** 查询看板发布版本历史 */
+  listDashboardVersions(id: number) {
+    return http.get<never, PublishVersionVO[]>(`/api/bi/dashboards/manage/${id}/versions`)
+  },
+  /** 回滚看板到指定历史版本 */
+  rollbackDashboard(id: number, versionNo: number) {
+    return http.post<never, DashboardDetailManageVO>(`/api/bi/dashboards/manage/${id}/rollback`, { versionNo })
+  },
+  /** 导出看板配置 JSON */
+  exportDashboardJson(id: number) {
+    return http.get<never, string>(`/api/bi/dashboards/manage/${id}/export-json`)
+  },
+  /** 导入 JSON 创建新看板 */
+  importDashboardJson(data: { configJson: string; code?: string; title?: string }) {
+    return http.post<never, DashboardDetailManageVO>('/api/bi/dashboards/manage/import-json', data)
+  },
+  /** 画布单组件实时预览 */
+  previewDashboardWidget<T = unknown>(widget: WidgetSpec, filters: Record<string, unknown> = {}) {
+    return http.post<never, T>('/api/bi/dashboards/manage/preview-widget', { widget, filters })
   }
 }
 

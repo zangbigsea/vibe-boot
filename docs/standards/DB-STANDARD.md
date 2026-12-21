@@ -38,7 +38,7 @@
    - 日期 / 时间：`DATE` / `TIMESTAMP`
 2. **禁止使用私有 SQL 函数**：
    - 严禁在 Flyway SQL 或 BI 表达式中使用单一数据库私有函数（如 MySQL 独有的 `DATE_FORMAT`、Oracle 独有的 `NVL`）。
-   - 跨库字符截取等表达式优先采用标准 SQL（如 `SUBSTRING(CAST(order_date AS CHAR), 1, 7)`）。
+   - 跨库字符截取等表达式优先采用标准 SQL（如 `SUBSTRING(CAST(order_date AS CHAR(32)), 1, 7)`）。
 
 ---
 

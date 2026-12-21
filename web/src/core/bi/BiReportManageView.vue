@@ -27,7 +27,7 @@
         </el-select>
       </el-form-item>
       <el-form-item label="发布状态">
-        <el-select v-model="query.status" placeholder="请选择发布状态" clearable style="width: 140px">
+        <el-select v-model="query.status" placeholder="请选择发布状态" clearable style="width: 158px">
           <el-option label="草稿" value="DRAFT" />
           <el-option label="已发布" value="PUBLISHED" />
           <el-option label="已下线" value="OFFLINE" />

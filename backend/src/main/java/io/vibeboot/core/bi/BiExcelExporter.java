@@ -51,8 +51,9 @@ public class BiExcelExporter {
                 Row row = sheet.createRow(r + 1);
                 Map<String, Object> rowData = rows.get(r);
                 for (int c = 0; c < columns.size(); c++) {
+                    SafeQueryEngine.ColumnMeta col = columns.get(c);
                     Cell cell = row.createCell(c);
-                    Object val = rowData.get(columns.get(c).field());
+                    Object val = translateDictValue(rowData.get(col.field()), col.dictType(), table.dictLabels());
                     writeCellValue(cell, val);
                 }
             }

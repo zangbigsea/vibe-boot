@@ -447,4 +447,23 @@ defineExpose({ refresh: queryData })
 
 onMounted(loadReport)
 watch(() => props.reportCode, loadReport)
+watch(
+  () => props.initialFilters,
+  async (next) => {
+    if (!props.embedded) return
+    Object.keys(filterValues).forEach((k) => {
+      delete filterValues[k]
+    })
+    if (next) {
+      Object.entries(next).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '') {
+          filterValues[k] = v
+        }
+      })
+    }
+    page.value = DEFAULT_PAGE
+    await queryData()
+  },
+  { deep: true }
+)
 </script>
