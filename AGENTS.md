@@ -80,12 +80,12 @@
 
 ---
 
-## 5. 声明式报表与 BI 扩展规范（Phase 2）
+## 5. 低代码报表与 BI 扩展规范（Database-Driven Low-Code BI）
 
-新增统计看板或导出报表时，**无需编写 Java Controller 和 Vue 页面**，只需：
-1. 在 `backend/src/main/resources/bi/datasets/` 新增 `*.dataset.yml`（声明表/安全 SQL、维度、指标、筛选器及 `dataScope` 行级数据权限列）。
-2. 在 `backend/src/main/resources/bi/dashboards/` 新增 `*.dashboard.json`（声明顶部筛选条与 12 栅格 `kpi`/`bar`/`line`/`pie`/`table` 组件）。
-3. 启动时 `BiRegistry` 会自动进行 JSON Schema 校验，`BiMenuSyncRunner` 自动挂载到“数据分析”菜单，`SafeQueryEngine` 自动注入行级数据权限并防止 SQL 注入。
+BI 数据集、独立报表与可视化看板均采用**纯数据库低代码管理与版本发布体系**（不再依赖静态 YAML/JSON 文件）：
+1. **BI 设计中心**（菜单 `bi_studio_dir`）：包含「数据集管理」「报表管理」「看板管理」，支持在线探测当前系统主库业务表/视图（自动屏蔽 `sys_*` / `bi_*` / `flyway_*`）、编写安全只读 `safe_sql`（支持参数化占位符）、配置维度/日期粒度/条件聚合指标/四则衍生公式、在线试跑预览与同环比自动推算。
+2. **安全与权限边界**：`BiSqlGuard` 与 `SafeQueryEngine` 强制通过 JSqlParser AST 与标识符正则校验拦截非法 SQL 与敏感表访问，并在运行态自动注入行级数据权限（`ALL` / `DEPT_AND_CHILD` / `DEPT` / `SELF`）。
+3. **数据分析目录**（菜单 `bi`）：面向业务人员展示已发布且勾选挂载菜单的看板与报表。
 
 ---
 
@@ -110,6 +110,5 @@
 
 - 工程规范总览索引：`docs/standards/INDEX.md`
 - 新增业务模块：`ai/skills/new-module.md`
-- 新增声明式 BI 看板/报表：`ai/skills/new-bi-dashboard.md`
+- 新增或修改 BI 能力：`ai/skills/new-bi-dashboard.md`
 - 数据库表结构变更：`ai/skills/db-migration.md`
-- 报表与 BI 协议：`schemas/dataset.schema.json`、`schemas/dashboard.schema.json`

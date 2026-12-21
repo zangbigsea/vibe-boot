@@ -7,14 +7,14 @@
           <el-input
             v-if="f.type === 'text'"
             v-model="filterValues[f.field]"
-            :placeholder="f.label"
+            :placeholder="`请输入${f.label}`"
             clearable
             style="width: 200px"
           />
           <el-select
             v-else-if="f.type === 'select'"
             v-model="filterValues[f.field]"
-            :placeholder="f.label"
+            :placeholder="`请选择${f.label}`"
             clearable
             style="width: 160px"
           >
@@ -36,8 +36,8 @@
             style="width: 260px"
           />
         </template>
-        <el-button type="primary" :loading="querying" @click="queryAllWidgets">查询</el-button>
-        <el-button @click="resetFilters">重置</el-button>
+        <el-button type="primary" icon="Search" :loading="querying" @click="queryAllWidgets">查询</el-button>
+        <el-button icon="RefreshRight" @click="resetFilters">重置</el-button>
       </div>
     </div>
 
@@ -59,6 +59,7 @@
                 size="small"
                 type="primary"
                 plain
+                icon="Download"
                 :loading="exportingId === w.id"
                 @click="handleExport(w)"
               >
@@ -67,10 +68,21 @@
             </div>
           </template>
 
-          <!-- KPI 卡片 -->
+          <!-- KPI 卡片（支持可选同环比涨跌展示） -->
           <div v-if="w.type === 'kpi'" class="kpi-box">
             <div class="kpi-value">{{ formatValue(kpiResult(w.id)?.value, kpiResult(w.id)?.format) }}</div>
-            <div class="kpi-label">{{ kpiResult(w.id)?.label || w.title }}</div>
+            <div class="kpi-footer">
+              <span class="kpi-label">{{ kpiResult(w.id)?.label || w.title }}</span>
+              <span
+                v-if="kpiResult(w.id)?.growthRate !== null && kpiResult(w.id)?.growthRate !== undefined"
+                class="kpi-trend"
+                :class="Number(kpiResult(w.id)?.growthRate) >= 0 ? 'kpi-trend--up' : 'kpi-trend--down'"
+              >
+                {{ compareLabel(kpiResult(w.id)?.compareType) }}
+                {{ Number(kpiResult(w.id)?.growthRate) >= 0 ? '+' : '' }}
+                {{ (Number(kpiResult(w.id)?.growthRate) * 100).toFixed(2) }}%
+              </span>
+            </div>
           </div>
 
           <!-- 柱状图 / 折线图 / 饼图 -->
@@ -98,7 +110,7 @@
               min-width="120"
             >
               <template #default="{ row }">
-                {{ col.kind === 'metric' ? formatValue(row[col.field], col.format) : row[col.field] }}
+                {{ col.kind === 'metric' ? formatValue(row[col.field], col.format) : (row[col.field] ?? '-') }}
               </template>
             </el-table-column>
           </el-table>
@@ -111,7 +123,7 @@
 <script setup lang="ts">
 /**
  * 通用声明式 BI 看板与报表渲染引擎：
- * 根据后端下发的 DashboardSpec 自动生成顶部筛选栏、KPI 指标卡、ECharts 图表与可导出 Excel 的明细报表。
+ * 根据后端下发的 DashboardSpec 自动生成顶部筛选栏、KPI 指标卡（含同环比趋势）、ECharts 图表与可导出 Excel 的明细报表。
  */
 import { onMounted, reactive, ref, watch } from 'vue'
 import { systemApi, type SysDictData } from '../api/system'
@@ -148,9 +160,17 @@ function tableResult(id: string): TableResult | undefined {
   return widgetData[id] as TableResult | undefined
 }
 
+/** 格式化同环比类型标签 */
+function compareLabel(compareType?: string | null): string {
+  if (compareType === 'YOY') return '同比'
+  if (compareType === 'MOM') return '环比'
+  if (compareType === 'PREV_PERIOD') return '较上期'
+  return ''
+}
+
 /** 按指标声明格式格式化数值 */
 function formatValue(val: unknown, format?: string): string {
-  if (val === null || val === undefined) return '-'
+  if (val === null || val === undefined || val === '') return '-'
   const num = Number(val)
   if (Number.isNaN(num)) return String(val)
   if (format === 'currency_cny') {
@@ -251,9 +271,29 @@ watch(() => props.dashboardCode, loadDashboard)
   line-height: 1.3;
 }
 
-.kpi-label {
+.kpi-footer {
   margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kpi-label {
   font-size: 13px;
   color: #64748b;
+}
+
+.kpi-trend {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kpi-trend--up {
+  color: #16a34a;
+}
+
+.kpi-trend--down {
+  color: #dc2626;
 }
 </style>

@@ -1,54 +1,47 @@
-# VibeBoot 声明式报表与 BI 配置规范
+# VibeBoot 低代码报表与 BI 配置规范
 
-> 本规范用于约束使用 `*.dataset.yml` 与 `*.dashboard.json` 扩展统计看板与可导出报表时，在权限隔离、指标口径、图表选型与查询性能上保持一致。
+> 本规范用于约束低代码 BI 平台中**数据集、独立报表与可视化看板**在权限隔离、指标口径、图表选型与查询性能上保持一致。
 
 ---
 
 ## 1. 命名与权限规范
 
-1. **数据集（`*.dataset.yml`）**：
-   - 文件名与 `code` 保持一致，格式 `<biz>_<topic>`（如 `sales_summary.dataset.yml`）。
-   - `permission` 严格采用三段式：`bi:<biz>:view`（如 `bi:sales:view`）。
-   - 必须为数据集关键节点编写中文注释，维度与指标 `label` 必须使用清晰中文业务名称。
-2. **看板（`*.dashboard.json`）**：
-   - 文件名与 `code` 保持一致（如 `sales_overview.dashboard.json`）。
-   - 必须配置顶部 `$schema` 引用以获得编辑器与校验护栏支持。
+1. **数据集（`bi_dataset`）**：
+   - 编码 `code` 采用全小写字母、数字与下划线（如 `sales_summary`），一旦创建不可变更编码。
+   - `permission` 严格采用三段式：`bi:<biz>:view` 或 `bi:<biz>:query`。
+   - 所有维度与指标的中文 `label` 必须清晰准确，日期型字段建议指定 `primaryDateField` 以启用自动同环比推算。
+2. **报表与看板（`bi_report` / `bi_dashboard`）**：
+   - 维护草稿（`DRAFT`）与已发布（`PUBLISHED`）双态，每次发布自动生成递增版本快照（`bi_publish_version`）。
 
 ---
 
 ## 2. 数据权限与 SQL 安全红线
 
 1. **行级数据权限默认开启**：
-   - 所有业务数据集默认配置 `dataScope.enabled: true` 并正确映射 `deptColumn`（默认 `dept_id`）与 `userColumn`（默认 `owner_id`）。
-   - 如某全局汇总看板确实需要全员可见（关闭 `dataScope`），必须在 YAML 顶部通过中文注释说明业务依据，并配以收紧的专属角色权限码。
+   - 所有业务数据集默认配置 `dataScopeEnabled = true` 并正确映射 `deptColumn`（默认 `dept_id`）与 `userColumn`（默认 `owner_id`）。
+   - 如某全局汇总分析确实需要全员可见（关闭 `dataScope`），需配合收紧的专属角色权限码。
 2. **数据源安全边界**：
-   - 优先使用 `source.type: table`（零 SQL 注入风险，引擎自动附加 `deleted = false` 与白名单列校验）。
-   - 仅当多表关联无法避免时使用 `source.type: safe_sql`：
-     - 仅允许单条只读 `SELECT` 语句（由 JSqlParser AST 强制校验）。
-     - **严禁使用 `SELECT *`**，必须显式列出所需字段，且必须在 SQL 中自行过滤 `deleted = false`。
-     - 严禁关联或读取 `sys_user`、`sys_role`、`sys_audit_log` 等敏感系统表。
+   - 仅允许查询当前系统主库业务表/视图，**严禁访问 `sys_*`、`bi_*`、`flyway_*` 等系统与配置表**。
+   - 优先使用 `table` 模式（零 SQL 注入风险，引擎自动识别 `deleted` 列并附加 `deleted = false`）。
+   - 多表关联时使用 `safe_sql` 模式：仅允许单条只读 `SELECT`（由 JSqlParser AST 强制校验），严禁使用 SQL 注释符与 `SELECT *`，动态条件必须通过命名参数 `:paramName` 预编译绑定。
 
 ---
 
-## 3. 指标口径与展示格式统一
+## 3. 指标口径、衍生公式与展示格式统一
 
 1. **格式映射标准**：
-   - 金额类指标：`format: currency_cny`（统一 `¥` 千分位 2 位小数）。
-   - 数量/笔数类指标：`format: integer`（整数千分位）。
-   - 百分比/转化率类指标：`format: percent`。
-   - 常规小数：`format: number`。
-2. **口径单一事实来源**：所有指标聚合公式（`SUM` / `COUNT` / `AVG` / `MIN` / `MAX`）统一沉淀在后端 Dataset 定义中，**禁止前端拿到明细行后再自行做二次汇总计算**，确保页面展示与 Excel 导出数据 100% 一致。
+   - 金额类指标：`currency_cny`（统一 `¥` 千分位 2 位小数）。
+   - 数量/笔数类指标：`integer`（整数千分位）。
+   - 百分比/转化率类指标：`percent`。
+   - 常规小数：`number`。
+2. **口径单一事实来源**：
+   - 所有聚合公式（`SUM` / `COUNT` / `COUNT_DISTINCT` / `AVG` / `MIN` / `MAX` + 结构化条件聚合）与四则衍生公式（`DerivedMetricEvaluator` 自动防除零）统一沉淀在后端数据集定义与 `SafeQueryEngine` 中，**禁止前端拿到明细行后再自行做二次汇总计算**。
 
 ---
 
-## 4. 看板布局节制与性能保护
+## 4. 看板布局与性能保护
 
-1. **推荐黄金结构**：单张看板建议控制在 **1 行 KPI 卡片（3~4 张）+ 2~4 张核心图表 + 1 张可导出明细报表**，避免在单一看板内堆砌过多组件引发并发慢查询。
-2. **图表选型原则**：
-   - 趋势变化（按日/月/年）：使用 `line`（折线图）。
-   - 分类对比（大区/部门/品类）：使用 `bar`（柱状图），分类过多时控制展示粒度。
-   - 占比分布（状态/结构，建议 ≤ 6 项）：使用 `pie`（饼图）。
-   - 精确数值核对与下载：使用 `table` 并设置 `exportable: true`。
-3. **查询与校验兜底**：
-   - `table` 组件受后端 2000 行上限保护，超大明细请配合顶部 `globalFilters`（尤其是日期区间筛选）使用。
-   - 新增或修改任何 BI 配置后，必须运行 `BiSchemaGuardrailTest`（包含在 `scripts/verify.ps1` 中），确保 Schema 校验通过且在 H2 上真实试跑无报错。
+1. **推荐结构**：单张看板建议控制在 **1 行 KPI 卡片（3~4 张）+ 2~4 张核心图表 + 1 张可导出明细报表**。
+2. **查询上限与护栏**：
+   - 数据集在线试跑上限 20 行；看板表格组件受后端 2000 行上限保护，超大明细请配合顶部 `globalFilters` 使用。
+   - 每次修改 BI 引擎或演示初始化配置后，必须运行 `BiSchemaGuardrailTest`（包含在 `scripts/verify.ps1` 中），确保 H2 真实试跑全部通过。

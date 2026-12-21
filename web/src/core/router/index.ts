@@ -53,6 +53,18 @@ const staticRoutes: RouteRecordRaw[] = [
         name: 'PlatformGuide',
         component: () => import('../views/GuideView.vue'),
         meta: { title: '平台说明' }
+      },
+      {
+        path: 'bi/view/:code',
+        name: 'BiDashboardDynamic',
+        component: () => import('../bi/BiDashboardPage.vue'),
+        meta: { title: '数据分析看板' }
+      },
+      {
+        path: 'bi/report/:code',
+        name: 'BiReportDynamic',
+        component: () => import('../bi/BiReportPage.vue'),
+        meta: { title: '数据分析报表' }
       }
     ]
   }
@@ -81,7 +93,8 @@ function registerMenuRoutes(nodes: MenuNode[], overwrite = false) {
             component: comp,
             meta: {
               title: node.title,
-              dashboardCode: node.code.startsWith('bi_dash_') ? node.code.slice('bi_dash_'.length) : undefined
+              dashboardCode: node.code.startsWith('bi_dash_') ? node.code.slice('bi_dash_'.length) : undefined,
+              reportCode: node.code.startsWith('bi_rpt_') ? node.code.slice('bi_rpt_'.length) : undefined
             }
           })
         }

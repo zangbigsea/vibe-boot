@@ -8,38 +8,37 @@ import io.vibeboot.core.bi.model.DatasetSpec;
 import io.vibeboot.core.common.BizException;
 import io.vibeboot.core.common.ErrorCode;
 import lombok.RequiredArgsConstructor;
-import net.sf.jsqlparser.parser.CCJSqlParserUtil;
-import net.sf.jsqlparser.statement.Statement;
-import net.sf.jsqlparser.statement.select.PlainSelect;
-import net.sf.jsqlparser.util.TablesNamesFinder;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.ResultSetMetaData;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.regex.Pattern;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 声明式 BI 安全查询引擎：
- * 1. 所有物理表名、列名均通过白名单与标识符正则校验，杜绝 SQL 注入；
- * 2. {@code safe_sql} 模式经 JSqlParser 解析 AST，强制仅允许单条只读 SELECT 且禁止访问敏感权限表；
- * 3. 自动结合 {@link CurrentUserService} 注入行级数据权限（ALL / DEPT_AND_CHILD / DEPT / SELF）与筛选参数。
+ * 低代码 BI 安全查询引擎：
+ * 1. 所有物理表名、列名均通过 {@link BiSqlGuard} 白名单与标识符正则校验，杜绝 SQL 注入；
+ * 2. {@code safe_sql} 模式经 JSqlParser 解析 AST，强制仅允许单条只读 SELECT 且禁止访问系统敏感表，支持命名参数预编译绑定；
+ * 3. 自动结合 {@link CurrentUserService} 注入行级数据权限（ALL / DEPT_AND_CHILD / DEPT / SELF）与筛选参数；
+ * 4. 支持跨库日期粒度截断、条件聚合指标、四则衍生计算指标（防除零）与基于主日期字段的同环比自动推算。
  */
 @Service
 @RequiredArgsConstructor
 public class SafeQueryEngine {
 
-    private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("^[a-zA-Z_][a-zA-Z0-9_]*$");
-    private static final Set<String> FORBIDDEN_TABLES = Set.of(
-            "sys_user", "sys_role", "sys_user_role", "sys_role_menu", "sys_audit_log"
-    );
-    private static final Set<String> ALLOWED_AGGS = Set.of("SUM", "COUNT", "AVG", "MIN", "MAX");
+    private static final Set<String> ALLOWED_AGGS = Set.of("SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MIN", "MAX");
+    private static final int PREVIEW_ROW_LIMIT = 20;
+    private static final int TABLE_ROW_LIMIT = 2000;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final CurrentUserService currentUserService;
-    private final BiRegistry biRegistry;
+    private final BiDatasetService datasetService;
+    private final BiMetadataService metadataService;
 
     /**
      * 为当前登录用户执行指定看板组件的数据查询。
@@ -73,119 +72,305 @@ public class SafeQueryEngine {
             Map<String, Object> filters,
             CurrentUser user
     ) {
-        DatasetSpec dataset = biRegistry.getDataset(widget.getDataset());
-        MapSqlParameterSource params = new MapSqlParameterSource();
-        String fromAndWhere = buildFromAndWhere(dataset, filters, user, params);
+        DatasetSpec dataset = datasetService.getSpecByCode(widget.getDataset());
+        return executeWidgetForDataset(dataset, widget, filters, user);
+    }
 
+    /**
+     * 基于给定的 {@link DatasetSpec} 执行单个组件查询（可用于试跑与护栏测试）。
+     *
+     * @param dataset 数据集定义
+     * @param widget  组件定义
+     * @param filters 筛选条件映射
+     * @param user    用户上下文
+     * @return 组件渲染结果
+     */
+    public Object executeWidgetForDataset(
+            DatasetSpec dataset,
+            DashboardSpec.WidgetSpec widget,
+            Map<String, Object> filters,
+            CurrentUser user
+    ) {
         return switch (widget.getType()) {
-            case "kpi" -> queryKpi(dataset, widget, fromAndWhere, params);
-            case "bar", "line" -> queryBarOrLine(dataset, widget, fromAndWhere, params);
-            case "pie" -> queryPie(dataset, widget, fromAndWhere, params);
-            case "table" -> queryTable(dataset, widget, fromAndWhere, params);
+            case "kpi" -> queryKpi(dataset, widget, filters, user);
+            case "bar", "line" -> queryBarOrLine(dataset, widget, filters, user);
+            case "pie" -> queryPie(dataset, widget, filters, user);
+            case "table" -> queryTable(dataset, widget, filters, user, TABLE_ROW_LIMIT);
             default -> throw new BizException(ErrorCode.BAD_REQUEST, "不支持的 BI 组件类型: " + widget.getType());
         };
     }
 
     /**
-     * 执行单值 KPI 指标聚合查询。
+     * 在线试跑数据集配置（支持尚未保存的草稿配置），返回原始明细或聚合结果（最多 20 行）。
+     *
+     * @param dataset     数据集定义
+     * @param mode        试跑模式（RAW 原始明细 / AGGREGATED 聚合分析）
+     * @param filters     筛选参数（含 SQL 动态参数）
+     * @param compareType 同环比模式（NONE / YOY / MOM / PREV_PERIOD）
+     * @param user        当前用户上下文
+     * @return 试跑结果
+     */
+    public DatasetPreviewResult previewDataset(
+            DatasetSpec dataset,
+            String mode,
+            Map<String, Object> filters,
+            String compareType,
+            CurrentUser user
+    ) {
+        if ("RAW".equalsIgnoreCase(mode)) {
+            return previewRawRows(dataset, filters, user);
+        }
+        List<KpiResult> kpis = new ArrayList<>();
+        for (DatasetSpec.MetricDef m : dataset.getMetrics()) {
+            DashboardSpec.WidgetSpec kpiWidget = new DashboardSpec.WidgetSpec();
+            kpiWidget.setId("preview_kpi_" + m.getField());
+            kpiWidget.setType("kpi");
+            kpiWidget.setTitle(m.getLabel());
+            kpiWidget.setMetric(m.getField());
+            kpiWidget.setCompareType(compareType != null ? compareType : "NONE");
+            kpis.add(queryKpi(dataset, kpiWidget, filters, user));
+        }
+
+        List<String> cols = new ArrayList<>();
+        dataset.getDimensions().forEach(d -> cols.add(d.getField()));
+        dataset.getMetrics().forEach(m -> cols.add(m.getField()));
+        if (cols.isEmpty()) {
+            return new DatasetPreviewResult("AGGREGATED", List.of(), List.of(), kpis);
+        }
+
+        DashboardSpec.WidgetSpec tableWidget = new DashboardSpec.WidgetSpec();
+        tableWidget.setId("preview_table");
+        tableWidget.setType("table");
+        tableWidget.setTitle("聚合预览");
+        tableWidget.setColumns(cols);
+        TableResult table = queryTable(dataset, tableWidget, filters, user, PREVIEW_ROW_LIMIT);
+        return new DatasetPreviewResult("AGGREGATED", table.columns(), table.rows(), kpis);
+    }
+
+    /**
+     * 执行原始明细前 20 条预览查询。
+     */
+    private DatasetPreviewResult previewRawRows(
+            DatasetSpec dataset,
+            Map<String, Object> filters,
+            CurrentUser user
+    ) {
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String fromAndWhere = buildFromAndWhere(dataset, filters, user, params);
+        String sql = "SELECT * " + fromAndWhere + " LIMIT " + PREVIEW_ROW_LIMIT;
+
+        List<ColumnMeta> columnMetas = new ArrayList<>();
+        List<Map<String, Object>> rows = jdbcTemplate.query(sql, params, rs -> {
+            ResultSetMetaData md = rs.getMetaData();
+            int count = md.getColumnCount();
+            List<String> colNames = new ArrayList<>(count);
+            for (int i = 1; i <= count; i++) {
+                String label = md.getColumnLabel(i);
+                String name = (label != null && !label.isBlank() ? label : md.getColumnName(i)).toLowerCase();
+                colNames.add(name);
+                columnMetas.add(new ColumnMeta(name, name, "dimension", "text"));
+            }
+            List<Map<String, Object>> list = new ArrayList<>();
+            while (rs.next()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                for (int i = 1; i <= count; i++) {
+                    row.put(colNames.get(i - 1), rs.getObject(i));
+                }
+                list.add(row);
+            }
+            return list;
+        });
+
+        return new DatasetPreviewResult("RAW", columnMetas, rows != null ? rows : List.of(), List.of());
+    }
+
+    /**
+     * 执行单值 KPI 指标聚合查询（支持衍生指标与自动同环比对比）。
      */
     private KpiResult queryKpi(
             DatasetSpec dataset,
             DashboardSpec.WidgetSpec widget,
-            String fromAndWhere,
-            MapSqlParameterSource params
+            Map<String, Object> filters,
+            CurrentUser user
     ) {
         DatasetSpec.MetricDef metric = findMetric(dataset, widget.getMetric());
-        String sql = "SELECT " + buildMetricExpr(metric) + " AS val " + fromAndWhere;
-        Object rawVal = jdbcTemplate.queryForObject(sql, params, Object.class);
-        Object normalized = rawVal == null ? BigDecimal.ZERO : rawVal;
-        return new KpiResult(metric.getLabel(), normalized, metric.getFormat());
+        String compareType = widget.getCompareType() != null ? widget.getCompareType().toUpperCase() : "NONE";
+
+        if ("NONE".equals(compareType) || compareType.isBlank()) {
+            BigDecimal currentVal = evaluateSingleMetric(dataset, metric, filters, user);
+            return new KpiResult(metric.getLabel(), currentVal, metric.getFormat());
+        }
+
+        DateWindowPair windowPair = resolveCompareWindows(dataset, filters, compareType);
+        if (windowPair == null) {
+            BigDecimal currentVal = evaluateSingleMetric(dataset, metric, filters, user);
+            return new KpiResult(metric.getLabel(), currentVal, metric.getFormat(), compareType, null, null, null);
+        }
+
+        Map<String, Object> currentFilters = withDateWindow(filters, windowPair.filterField(), windowPair.currentStart(), windowPair.currentEnd());
+        Map<String, Object> prevFilters = withDateWindow(filters, windowPair.filterField(), windowPair.prevStart(), windowPair.prevEnd());
+
+        BigDecimal currentVal = evaluateSingleMetric(dataset, metric, currentFilters, user);
+        BigDecimal prevVal = evaluateSingleMetric(dataset, metric, prevFilters, user);
+        BigDecimal delta = currentVal.subtract(prevVal);
+        BigDecimal growthRate = prevVal.compareTo(BigDecimal.ZERO) == 0
+                ? null
+                : delta.divide(prevVal.abs(), 4, RoundingMode.HALF_UP);
+
+        return new KpiResult(
+                metric.getLabel(),
+                currentVal,
+                metric.getFormat(),
+                compareType,
+                prevVal,
+                delta,
+                growthRate
+        );
     }
 
     /**
-     * 执行柱状图或折线图分组聚合查询。
+     * 计算单个指标（基础指标或衍生指标）在指定筛选条件下的汇总值。
+     */
+    private BigDecimal evaluateSingleMetric(
+            DatasetSpec dataset,
+            DatasetSpec.MetricDef metric,
+            Map<String, Object> filters,
+            CurrentUser user
+    ) {
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String fromAndWhere = buildFromAndWhere(dataset, filters, user, params);
+        AtomicInteger mcCounter = new AtomicInteger(0);
+
+        if (isDerivedMetric(metric)) {
+            List<DatasetSpec.MetricDef> deps = resolveRequiredBaseMetrics(dataset, List.of(metric));
+            if (deps.isEmpty()) {
+                return DerivedMetricEvaluator.evaluate(metric.getExpression(), Map.of());
+            }
+            StringBuilder select = new StringBuilder("SELECT ");
+            for (int i = 0; i < deps.size(); i++) {
+                if (i > 0) {
+                    select.append(", ");
+                }
+                select.append(buildMetricExpr(deps.get(i), params, mcCounter)).append(" AS _bm_").append(i);
+            }
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(select + " " + fromAndWhere, params);
+            Map<String, BigDecimal> baseValues = new HashMap<>();
+            if (!rows.isEmpty()) {
+                Map<String, Object> row = rows.get(0);
+                for (int i = 0; i < deps.size(); i++) {
+                    baseValues.put(deps.get(i).getField(), toBigDecimal(findCaseInsensitive(row, "_bm_" + i)));
+                }
+            }
+            return DerivedMetricEvaluator.evaluate(metric.getExpression(), baseValues);
+        }
+
+        String sql = "SELECT " + buildMetricExpr(metric, params, mcCounter) + " AS val " + fromAndWhere;
+        Object rawVal = jdbcTemplate.queryForObject(sql, params, Object.class);
+        return toBigDecimal(rawVal);
+    }
+
+    /**
+     * 执行柱状图或折线图分组聚合查询（支持多序列中混排衍生指标）。
      */
     private ChartResult queryBarOrLine(
             DatasetSpec dataset,
             DashboardSpec.WidgetSpec widget,
-            String fromAndWhere,
-            MapSqlParameterSource params
+            Map<String, Object> filters,
+            CurrentUser user
     ) {
         DatasetSpec.DimensionDef dim = findDimension(dataset, widget.getXAxis());
         String dimSql = resolveDimensionExpr(dim);
 
-        List<DatasetSpec.MetricDef> metrics = widget.getSeries().stream()
+        List<DatasetSpec.MetricDef> requestedMetrics = widget.getSeries().stream()
                 .map(s -> findMetric(dataset, s))
                 .toList();
-        if (metrics.isEmpty()) {
+        if (requestedMetrics.isEmpty()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "图表组件缺少 series 指标配置: " + widget.getId());
         }
 
+        List<DatasetSpec.MetricDef> baseMetrics = resolveRequiredBaseMetrics(dataset, requestedMetrics);
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String fromAndWhere = buildFromAndWhere(dataset, filters, user, params);
+        AtomicInteger mcCounter = new AtomicInteger(0);
+
         StringBuilder select = new StringBuilder("SELECT ").append(dimSql).append(" AS category");
-        for (int i = 0; i < metrics.size(); i++) {
-            select.append(", ").append(buildMetricExpr(metrics.get(i))).append(" AS m").append(i);
+        for (int i = 0; i < baseMetrics.size(); i++) {
+            select.append(", ").append(buildMetricExpr(baseMetrics.get(i), params, mcCounter)).append(" AS m").append(i);
         }
         String sql = select + " " + fromAndWhere + " GROUP BY " + dimSql + " ORDER BY category ASC";
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params);
         List<String> categories = new ArrayList<>();
         List<List<Object>> seriesData = new ArrayList<>();
-        for (int i = 0; i < metrics.size(); i++) {
+        for (int i = 0; i < requestedMetrics.size(); i++) {
             seriesData.add(new ArrayList<>());
         }
 
         for (Map<String, Object> row : rows) {
-            categories.add(String.valueOf(row.get("category")));
-            for (int i = 0; i < metrics.size(); i++) {
-                Object val = row.get("m" + i);
-                seriesData.get(i).add(val == null ? 0 : val);
+            categories.add(String.valueOf(findCaseInsensitive(row, "category")));
+            Map<String, BigDecimal> rowBaseValues = extractBaseMetricRowValues(baseMetrics, row, "m");
+            for (int i = 0; i < requestedMetrics.size(); i++) {
+                DatasetSpec.MetricDef m = requestedMetrics.get(i);
+                seriesData.get(i).add(computeMetricValue(m, rowBaseValues));
             }
         }
 
         List<ChartSeries> series = new ArrayList<>();
-        for (int i = 0; i < metrics.size(); i++) {
-            DatasetSpec.MetricDef m = metrics.get(i);
+        for (int i = 0; i < requestedMetrics.size(); i++) {
+            DatasetSpec.MetricDef m = requestedMetrics.get(i);
             series.add(new ChartSeries(m.getField(), m.getLabel(), m.getFormat(), seriesData.get(i)));
         }
         return new ChartResult(categories, series);
     }
 
     /**
-     * 执行饼图分组聚合查询。
+     * 执行饼图分组聚合查询（支持基础指标与衍生指标）。
      */
     private PieResult queryPie(
             DatasetSpec dataset,
             DashboardSpec.WidgetSpec widget,
-            String fromAndWhere,
-            MapSqlParameterSource params
+            Map<String, Object> filters,
+            CurrentUser user
     ) {
         DatasetSpec.DimensionDef dim = findDimension(dataset, widget.getDimension());
         DatasetSpec.MetricDef metric = findMetric(dataset, widget.getMetric());
         String dimSql = resolveDimensionExpr(dim);
 
-        String sql = "SELECT " + dimSql + " AS name, " + buildMetricExpr(metric) + " AS val "
-                + fromAndWhere + " GROUP BY " + dimSql + " ORDER BY val DESC";
+        List<DatasetSpec.MetricDef> baseMetrics = resolveRequiredBaseMetrics(dataset, List.of(metric));
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String fromAndWhere = buildFromAndWhere(dataset, filters, user, params);
+        AtomicInteger mcCounter = new AtomicInteger(0);
+
+        StringBuilder select = new StringBuilder("SELECT ").append(dimSql).append(" AS name");
+        for (int i = 0; i < baseMetrics.size(); i++) {
+            select.append(", ").append(buildMetricExpr(baseMetrics.get(i), params, mcCounter)).append(" AS m").append(i);
+        }
+        String sql = select + " " + fromAndWhere + " GROUP BY " + dimSql;
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params);
-        List<PieItem> items = rows.stream()
-                .map(r -> new PieItem(String.valueOf(r.get("name")), r.get("val") == null ? 0 : r.get("val")))
-                .toList();
+        List<PieItem> items = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            Map<String, BigDecimal> rowBaseValues = extractBaseMetricRowValues(baseMetrics, row, "m");
+            BigDecimal val = computeMetricValue(metric, rowBaseValues);
+            items.add(new PieItem(String.valueOf(findCaseInsensitive(row, "name")), val));
+        }
+        items.sort((a, b) -> toBigDecimal(b.value()).compareTo(toBigDecimal(a.value())));
         return new PieResult(metric.getLabel(), metric.getFormat(), items);
     }
 
     /**
-     * 执行明细/汇总表格查询（自动支持维度与指标混排分组，上限 2000 行）。
+     * 执行明细/汇总表格查询（自动支持维度、基础指标与衍生指标混排分组，默认上限 2000 行）。
      */
     public TableResult queryTable(
             DatasetSpec dataset,
             DashboardSpec.WidgetSpec widget,
-            String fromAndWhere,
-            MapSqlParameterSource params
+            Map<String, Object> filters,
+            CurrentUser user,
+            int maxRows
     ) {
         List<ColumnMeta> columnMetas = new ArrayList<>();
-        List<String> selectExprs = new ArrayList<>();
-        List<String> groupByExprs = new ArrayList<>();
-        boolean hasMetric = false;
+        List<DatasetSpec.DimensionDef> selectedDims = new ArrayList<>();
+        List<DatasetSpec.MetricDef> selectedMetrics = new ArrayList<>();
 
         for (String colField : widget.getColumns()) {
             Optional<DatasetSpec.DimensionDef> dimOpt = dataset.getDimensions().stream()
@@ -193,22 +378,35 @@ public class SafeQueryEngine {
                     .findFirst();
             if (dimOpt.isPresent()) {
                 DatasetSpec.DimensionDef dim = dimOpt.get();
-                String expr = resolveDimensionExpr(dim);
-                String safeAlias = requireIdentifier(dim.getField());
-                selectExprs.add(expr + " AS " + safeAlias);
-                groupByExprs.add(expr);
+                selectedDims.add(dim);
                 columnMetas.add(new ColumnMeta(dim.getField(), dim.getLabel(), "dimension", "text"));
                 continue;
             }
             DatasetSpec.MetricDef metric = findMetric(dataset, colField);
-            hasMetric = true;
-            String safeAlias = requireIdentifier(metric.getField());
-            selectExprs.add(buildMetricExpr(metric) + " AS " + safeAlias);
+            selectedMetrics.add(metric);
             columnMetas.add(new ColumnMeta(metric.getField(), metric.getLabel(), "metric", metric.getFormat()));
         }
 
-        if (selectExprs.isEmpty()) {
+        if (columnMetas.isEmpty()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "表格组件缺少 columns 配置: " + widget.getId());
+        }
+
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String fromAndWhere = buildFromAndWhere(dataset, filters, user, params);
+        AtomicInteger mcCounter = new AtomicInteger(0);
+
+        List<String> selectExprs = new ArrayList<>();
+        List<String> groupByExprs = new ArrayList<>();
+        for (DatasetSpec.DimensionDef dim : selectedDims) {
+            String expr = resolveDimensionExpr(dim);
+            String safeAlias = BiSqlGuard.requireIdentifier(dim.getField());
+            selectExprs.add(expr + " AS " + safeAlias);
+            groupByExprs.add(expr);
+        }
+
+        List<DatasetSpec.MetricDef> baseMetrics = resolveRequiredBaseMetrics(dataset, selectedMetrics);
+        for (int i = 0; i < baseMetrics.size(); i++) {
+            selectExprs.add(buildMetricExpr(baseMetrics.get(i), params, mcCounter) + " AS _bm_" + i);
         }
 
         StringBuilder sql = new StringBuilder("SELECT ")
@@ -216,22 +414,26 @@ public class SafeQueryEngine {
                 .append(" ")
                 .append(fromAndWhere);
 
-        if (hasMetric && !groupByExprs.isEmpty()) {
+        if (!selectedMetrics.isEmpty() && !groupByExprs.isEmpty()) {
             sql.append(" GROUP BY ").append(String.join(", ", groupByExprs));
         }
         if (!groupByExprs.isEmpty()) {
             sql.append(" ORDER BY ").append(groupByExprs.get(0)).append(" ASC");
         }
-        sql.append(" LIMIT 2000");
+        sql.append(" LIMIT ").append(Math.max(1, maxRows));
 
         List<Map<String, Object>> rawRows = jdbcTemplate.queryForList(sql.toString(), params);
-        // 统一将 JDBC 返回的大小写列名映射回逻辑 field 名称
         List<Map<String, Object>> normalizedRows = new ArrayList<>(rawRows.size());
         for (Map<String, Object> raw : rawRows) {
+            Map<String, BigDecimal> rowBaseValues = extractBaseMetricRowValues(baseMetrics, raw, "_bm_");
             Map<String, Object> item = new LinkedHashMap<>();
             for (ColumnMeta meta : columnMetas) {
-                Object val = findCaseInsensitive(raw, meta.field());
-                item.put(meta.field(), val);
+                if ("dimension".equals(meta.kind())) {
+                    item.put(meta.field(), findCaseInsensitive(raw, meta.field()));
+                } else {
+                    DatasetSpec.MetricDef m = findMetric(dataset, meta.field());
+                    item.put(meta.field(), computeMetricValue(m, rowBaseValues));
+                }
             }
             normalizedRows.add(item);
         }
@@ -239,9 +441,9 @@ public class SafeQueryEngine {
     }
 
     /**
-     * 构造安全 FROM 子句、逻辑删除保护、数据权限过滤及全局筛选条件。
+     * 构造安全 FROM 子句、逻辑删除保护、数据权限过滤、SQL 动态参数绑定及全局筛选条件。
      */
-    private String buildFromAndWhere(
+    String buildFromAndWhere(
             DatasetSpec dataset,
             Map<String, Object> filters,
             CurrentUser user,
@@ -249,11 +451,19 @@ public class SafeQueryEngine {
     ) {
         StringBuilder sb = new StringBuilder();
         DatasetSpec.SourceConfig src = dataset.getSource();
+        if (src == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "数据集缺少 source 数据源配置");
+        }
+
         if ("table".equalsIgnoreCase(src.getType())) {
-            String table = requireSafeTable(src.getTable());
-            sb.append("FROM ").append(table).append(" WHERE deleted = false");
+            String table = BiSqlGuard.requireSafeTable(src.getTable());
+            sb.append("FROM ").append(table).append(" WHERE 1=1");
+            if (metadataService.hasColumn(table, "deleted")) {
+                sb.append(" AND deleted = false");
+            }
         } else if ("safe_sql".equalsIgnoreCase(src.getType())) {
-            String safeSql = validateSafeSql(src.getSql());
+            String safeSql = BiSqlGuard.validateSafeSql(src.getSql());
+            bindSqlParams(dataset, filters, params);
             sb.append("FROM (").append(safeSql).append(") _bi_src WHERE 1=1");
         } else {
             throw new BizException(ErrorCode.BAD_REQUEST, "不支持的数据源类型: " + src.getType());
@@ -262,8 +472,8 @@ public class SafeQueryEngine {
         // 注入行级数据权限（不可被前端或配置绕过）
         DatasetSpec.DataScopeConfig ds = dataset.getDataScope();
         if (ds != null && ds.isEnabled() && user.dataScope() != DataScopeType.ALL) {
-            String deptCol = requireIdentifier(ds.getDeptColumn());
-            String userCol = requireIdentifier(ds.getUserColumn());
+            String deptCol = BiSqlGuard.requireIdentifier(ds.getDeptColumn());
+            String userCol = BiSqlGuard.requireIdentifier(ds.getUserColumn());
             if (user.dataScope() == DataScopeType.SELF) {
                 sb.append(" AND ").append(userCol).append(" = :_userId");
                 params.addValue("_userId", user.userId());
@@ -282,13 +492,18 @@ public class SafeQueryEngine {
         }
 
         // 应用数据集白名单内的筛选器条件
-        if (filters != null && !filters.isEmpty()) {
+        if (dataset.getFilters() != null) {
             for (DatasetSpec.FilterDef f : dataset.getFilters()) {
-                Object val = filters.get(f.getField());
+                Object val = filters != null ? filters.get(f.getField()) : null;
+                if (isBlankFilterValue(val) && f.getDefaultValue() != null && !f.getDefaultValue().isBlank()) {
+                    val = f.getDefaultValue();
+                }
                 if (isBlankFilterValue(val)) {
                     continue;
                 }
-                String col = requireIdentifier(f.getColumn() != null ? f.getColumn() : f.getField());
+                String col = BiSqlGuard.requireIdentifier(
+                        f.getColumn() != null && !f.getColumn().isBlank() ? f.getColumn() : f.getField()
+                );
                 String paramPrefix = "_f_" + f.getField();
                 switch (f.getType()) {
                     case "text" -> {
@@ -311,6 +526,29 @@ public class SafeQueryEngine {
     }
 
     /**
+     * 为 {@code safe_sql} 模式绑定命名参数（前端传值优先，缺省回退数据集定义的默认值）。
+     */
+    private void bindSqlParams(
+            DatasetSpec dataset,
+            Map<String, Object> filters,
+            MapSqlParameterSource params
+    ) {
+        if (dataset.getSqlParams() == null) {
+            return;
+        }
+        for (DatasetSpec.SqlParamDef p : dataset.getSqlParams()) {
+            if (p.getName() == null || p.getName().isBlank()) {
+                continue;
+            }
+            String name = BiSqlGuard.requireIdentifier(p.getName());
+            Object raw = filters != null && filters.containsKey(name) && !isBlankFilterValue(filters.get(name))
+                    ? filters.get(name)
+                    : p.getDefaultValue();
+            params.addValue(name, metadataService.coerceParamValue(p.getType(), raw));
+        }
+    }
+
+    /**
      * 拼接区间筛选条件（支持数组 [start, end] 或 Map {start, end}）。
      */
     private void appendRangeFilter(
@@ -323,8 +561,12 @@ public class SafeQueryEngine {
         Object start = null;
         Object end = null;
         if (rawVal instanceof List<?> list) {
-            if (!list.isEmpty()) start = list.get(0);
-            if (list.size() > 1) end = list.get(1);
+            if (!list.isEmpty()) {
+                start = list.get(0);
+            }
+            if (list.size() > 1) {
+                end = list.get(1);
+            }
         } else if (rawVal instanceof Map<?, ?> map) {
             start = map.get("start");
             end = map.get("end");
@@ -340,57 +582,25 @@ public class SafeQueryEngine {
     }
 
     /**
-     * 使用 JSqlParser 校验 safe_sql：强制仅允许单条 PlainSelect 且禁止读取敏感权限表。
+     * 解析维度 SQL 表达式（支持跨库日期截断粒度、自定义安全表达式或物理列名）。
      */
-    private String validateSafeSql(String sql) {
-        if (sql == null || sql.isBlank()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "safe_sql 模式下 sql 不能为空");
+    String resolveDimensionExpr(DatasetSpec.DimensionDef dim) {
+        String col = BiSqlGuard.requireIdentifier(
+                dim.getColumn() != null && !dim.getColumn().isBlank() ? dim.getColumn() : dim.getField()
+        );
+        String granularity = dim.getDateGranularity() != null ? dim.getDateGranularity().toUpperCase() : "NONE";
+        if (!"NONE".equals(granularity) && !granularity.isBlank()) {
+            return switch (granularity) {
+                case "DAY" -> "SUBSTRING(CAST(" + col + " AS CHAR), 1, 10)";
+                case "MONTH" -> "SUBSTRING(CAST(" + col + " AS CHAR), 1, 7)";
+                case "YEAR" -> "SUBSTRING(CAST(" + col + " AS CHAR), 1, 4)";
+                case "WEEK" -> "CONCAT(CAST(EXTRACT(YEAR FROM " + col + ") AS CHAR), '-W', "
+                        + "CASE WHEN EXTRACT(WEEK FROM " + col + ") < 10 "
+                        + "THEN CONCAT('0', CAST(EXTRACT(WEEK FROM " + col + ") AS CHAR)) "
+                        + "ELSE CAST(EXTRACT(WEEK FROM " + col + ") AS CHAR) END)";
+                default -> throw new BizException(ErrorCode.BAD_REQUEST, "不支持的日期粒度: " + granularity);
+            };
         }
-        try {
-            Statement stmt = CCJSqlParserUtil.parse(sql);
-            if (!(stmt instanceof PlainSelect)) {
-                throw new BizException(ErrorCode.FORBIDDEN, "safe_sql 仅允许单条只读 SELECT 查询");
-            }
-            TablesNamesFinder finder = new TablesNamesFinder();
-            Set<String> tables = finder.getTables(stmt);
-            for (String table : tables) {
-                if (FORBIDDEN_TABLES.contains(table.toLowerCase())) {
-                    throw new BizException(ErrorCode.FORBIDDEN, "safe_sql 禁止访问系统敏感表: " + table);
-                }
-            }
-            return sql.trim().replaceAll(";+$", "");
-        } catch (BizException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "safe_sql 解析失败: " + ex.getMessage());
-        }
-    }
-
-    /**
-     * 校验表名合法性并阻断系统敏感表直连查询。
-     */
-    private String requireSafeTable(String table) {
-        String id = requireIdentifier(table);
-        if (FORBIDDEN_TABLES.contains(id.toLowerCase())) {
-            throw new BizException(ErrorCode.FORBIDDEN, "禁止通过数据集直接查询系统敏感表: " + id);
-        }
-        return id;
-    }
-
-    /**
-     * 严格校验 SQL 标识符（仅允许字母、数字与下划线）。
-     */
-    private String requireIdentifier(String identifier) {
-        if (identifier == null || !IDENTIFIER_PATTERN.matcher(identifier).matches()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "非法 SQL 标识符: " + identifier);
-        }
-        return identifier;
-    }
-
-    /**
-     * 解析维度 SQL 表达式（优先使用 expr，否则使用经过校验的物理列名）。
-     */
-    private String resolveDimensionExpr(DatasetSpec.DimensionDef dim) {
         if (dim.getExpr() != null && !dim.getExpr().isBlank()) {
             String expr = dim.getExpr().trim();
             if (expr.contains(";") || expr.contains("--") || expr.contains("/*")) {
@@ -398,29 +608,227 @@ public class SafeQueryEngine {
             }
             return expr;
         }
-        return requireIdentifier(dim.getColumn() != null ? dim.getColumn() : dim.getField());
+        return col;
     }
 
     /**
-     * 构造白名单校验后的指标聚合 SQL 表达式。
+     * 构造白名单校验后的基础指标聚合 SQL 表达式（支持 {@code COUNT_DISTINCT} 与条件聚合）。
      */
-    private String buildMetricExpr(DatasetSpec.MetricDef metric) {
+    String buildMetricExpr(
+            DatasetSpec.MetricDef metric,
+            MapSqlParameterSource params,
+            AtomicInteger mcCounter
+    ) {
         String agg = metric.getAgg() != null ? metric.getAgg().toUpperCase() : "";
         if (!ALLOWED_AGGS.contains(agg)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "不支持的聚合函数: " + metric.getAgg());
         }
-        String col = requireIdentifier(metric.getColumn());
-        return agg + "(" + col + ")";
+        String col = BiSqlGuard.requireIdentifier(metric.getColumn());
+        String targetExpr = col;
+
+        if (metric.getConditions() != null && !metric.getConditions().isEmpty()) {
+            List<String> condClauses = new ArrayList<>();
+            for (DatasetSpec.MetricCondition cond : metric.getConditions()) {
+                if (cond.getColumn() == null || cond.getColumn().isBlank()) {
+                    continue;
+                }
+                String condCol = BiSqlGuard.requireIdentifier(cond.getColumn());
+                String op = cond.getOperator() != null ? cond.getOperator().toUpperCase() : "EQ";
+                String pName = "_mc_" + mcCounter.getAndIncrement();
+                if ("IN".equals(op)) {
+                    List<String> values = Arrays.stream(String.valueOf(cond.getValue()).split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .toList();
+                    if (values.isEmpty()) {
+                        continue;
+                    }
+                    condClauses.add(condCol + " IN (:" + pName + ")");
+                    params.addValue(pName, values);
+                } else {
+                    String sqlOp = switch (op) {
+                        case "EQ" -> "=";
+                        case "NE" -> "<>";
+                        case "GT" -> ">";
+                        case "GTE" -> ">=";
+                        case "LT" -> "<";
+                        case "LTE" -> "<=";
+                        default -> throw new BizException(ErrorCode.BAD_REQUEST, "不支持的条件操作符: " + op);
+                    };
+                    condClauses.add(condCol + " " + sqlOp + " :" + pName);
+                    params.addValue(pName, coerceConditionValue(op, cond.getValue()));
+                }
+            }
+            if (!condClauses.isEmpty()) {
+                targetExpr = "CASE WHEN " + String.join(" AND ", condClauses) + " THEN " + col + " ELSE NULL END";
+            }
+        }
+
+        if ("COUNT_DISTINCT".equals(agg)) {
+            return "COUNT(DISTINCT " + targetExpr + ")";
+        }
+        return agg + "(" + targetExpr + ")";
     }
 
-    private DatasetSpec.DimensionDef findDimension(DatasetSpec dataset, String field) {
+    /**
+     * 展开查询所需的所有基础聚合指标（含衍生公式引用的依赖指标）。
+     */
+    List<DatasetSpec.MetricDef> resolveRequiredBaseMetrics(
+            DatasetSpec dataset,
+            List<DatasetSpec.MetricDef> requested
+    ) {
+        Map<String, DatasetSpec.MetricDef> ordered = new LinkedHashMap<>();
+        for (DatasetSpec.MetricDef m : requested) {
+            if (isDerivedMetric(m)) {
+                Set<String> refs = DerivedMetricEvaluator.extractReferencedFields(m.getExpression());
+                for (String ref : refs) {
+                    DatasetSpec.MetricDef dep = findMetric(dataset, ref);
+                    if (isDerivedMetric(dep)) {
+                        throw new BizException(ErrorCode.BAD_REQUEST, "衍生指标不允许嵌套引用另一个衍生指标: " + ref);
+                    }
+                    ordered.putIfAbsent(dep.getField(), dep);
+                }
+            } else {
+                ordered.putIfAbsent(m.getField(), m);
+            }
+        }
+        return new ArrayList<>(ordered.values());
+    }
+
+    Map<String, BigDecimal> extractBaseMetricRowValues(
+            List<DatasetSpec.MetricDef> baseMetrics,
+            Map<String, Object> row,
+            String aliasPrefix
+    ) {
+        Map<String, BigDecimal> values = new HashMap<>(baseMetrics.size() * 2);
+        for (int i = 0; i < baseMetrics.size(); i++) {
+            Object raw = findCaseInsensitive(row, aliasPrefix + i);
+            values.put(baseMetrics.get(i).getField(), toBigDecimal(raw));
+        }
+        return values;
+    }
+
+    BigDecimal computeMetricValue(DatasetSpec.MetricDef metric, Map<String, BigDecimal> baseValues) {
+        if (isDerivedMetric(metric)) {
+            return DerivedMetricEvaluator.evaluate(metric.getExpression(), baseValues);
+        }
+        return baseValues.getOrDefault(metric.getField(), BigDecimal.ZERO);
+    }
+
+    boolean isDerivedMetric(DatasetSpec.MetricDef metric) {
+        return "DERIVED".equalsIgnoreCase(metric.getKind());
+    }
+
+    /**
+     * 解析同环比对比所需的当前窗口与上期/去年同期窗口。
+     */
+    DateWindowPair resolveCompareWindows(
+            DatasetSpec dataset,
+            Map<String, Object> filters,
+            String compareType
+    ) {
+        String dateField = resolvePrimaryDateField(dataset);
+        if (dateField == null) {
+            return null;
+        }
+        String filterField = dataset.getFilters().stream()
+                .filter(f -> dateField.equals(f.getField()) || dateField.equals(f.getColumn()))
+                .map(DatasetSpec.FilterDef::getField)
+                .findFirst()
+                .orElse(null);
+        if (filterField == null) {
+            return null;
+        }
+
+        LocalDate curStart = null;
+        LocalDate curEnd = null;
+        Object rawDateVal = filters != null ? filters.get(filterField) : null;
+        if (rawDateVal instanceof List<?> list && list.size() >= 2) {
+            curStart = parseLocalDate(list.get(0));
+            curEnd = parseLocalDate(list.get(1));
+        } else if (rawDateVal instanceof Map<?, ?> map) {
+            curStart = parseLocalDate(map.get("start"));
+            curEnd = parseLocalDate(map.get("end"));
+        }
+
+        if (curStart == null || curEnd == null) {
+            LocalDate now = LocalDate.now();
+            curStart = now.withDayOfMonth(1);
+            curEnd = now.withDayOfMonth(now.lengthOfMonth());
+        }
+        if (curEnd.isBefore(curStart)) {
+            LocalDate tmp = curStart;
+            curStart = curEnd;
+            curEnd = tmp;
+        }
+
+        LocalDate prevStart;
+        LocalDate prevEnd;
+        switch (compareType) {
+            case "YOY" -> {
+                prevStart = curStart.minusYears(1);
+                prevEnd = curEnd.minusYears(1);
+            }
+            case "MOM" -> {
+                prevStart = curStart.minusMonths(1);
+                prevEnd = curEnd.minusMonths(1);
+            }
+            case "PREV_PERIOD" -> {
+                long days = ChronoUnit.DAYS.between(curStart, curEnd) + 1;
+                prevEnd = curStart.minusDays(1);
+                prevStart = prevEnd.minusDays(days - 1);
+            }
+            default -> {
+                return null;
+            }
+        }
+        return new DateWindowPair(filterField, curStart, curEnd, prevStart, prevEnd);
+    }
+
+    private String resolvePrimaryDateField(DatasetSpec dataset) {
+        if (dataset.getPrimaryDateField() != null && !dataset.getPrimaryDateField().isBlank()) {
+            return dataset.getPrimaryDateField().trim();
+        }
+        return dataset.getDimensions().stream()
+                .filter(d -> Boolean.TRUE.equals(d.getPrimaryDate()))
+                .map(DatasetSpec.DimensionDef::getField)
+                .findFirst()
+                .orElse(null);
+    }
+
+    Map<String, Object> withDateWindow(
+            Map<String, Object> baseFilters,
+            String filterField,
+            LocalDate start,
+            LocalDate end
+    ) {
+        Map<String, Object> copy = baseFilters != null ? new LinkedHashMap<>(baseFilters) : new LinkedHashMap<>();
+        copy.put(filterField, List.of(start.toString(), end.toString()));
+        return copy;
+    }
+
+    private LocalDate parseLocalDate(Object val) {
+        if (val == null) {
+            return null;
+        }
+        if (val instanceof LocalDate ld) {
+            return ld;
+        }
+        String s = String.valueOf(val).trim();
+        if (s.matches("^\\d{4}-\\d{2}-\\d{2}$")) {
+            return LocalDate.parse(s);
+        }
+        return null;
+    }
+
+    DatasetSpec.DimensionDef findDimension(DatasetSpec dataset, String field) {
         return dataset.getDimensions().stream()
                 .filter(d -> d.getField().equals(field))
                 .findFirst()
                 .orElseThrow(() -> new BizException(ErrorCode.BAD_REQUEST, "未找到维度定义: " + field));
     }
 
-    private DatasetSpec.MetricDef findMetric(DatasetSpec dataset, String field) {
+    DatasetSpec.MetricDef findMetric(DatasetSpec dataset, String field) {
         return dataset.getMetrics().stream()
                 .filter(m -> m.getField().equals(field))
                 .findFirst()
@@ -428,9 +836,15 @@ public class SafeQueryEngine {
     }
 
     private boolean isBlankFilterValue(Object val) {
-        if (val == null) return true;
-        if (val instanceof String s) return s.isBlank();
-        if (val instanceof Collection<?> c) return c.isEmpty();
+        if (val == null) {
+            return true;
+        }
+        if (val instanceof String s) {
+            return s.isBlank();
+        }
+        if (val instanceof Collection<?> c) {
+            return c.isEmpty();
+        }
         return false;
     }
 
@@ -441,8 +855,39 @@ public class SafeQueryEngine {
         return val;
     }
 
-    private Object findCaseInsensitive(Map<String, Object> map, String key) {
-        if (map.containsKey(key)) return map.get(key);
+    private Object coerceConditionValue(String op, String rawVal) {
+        if (rawVal == null) {
+            return null;
+        }
+        String text = rawVal.trim();
+        if (text.matches("^\\d{4}-\\d{2}-\\d{2}$")) {
+            return LocalDate.parse(text);
+        }
+        if (("GT".equals(op) || "GTE".equals(op) || "LT".equals(op) || "LTE".equals(op))
+                && text.matches("^-?\\d+(\\.\\d+)?$")) {
+            return new BigDecimal(text);
+        }
+        return text;
+    }
+
+    BigDecimal toBigDecimal(Object val) {
+        if (val == null) {
+            return BigDecimal.ZERO;
+        }
+        if (val instanceof BigDecimal bd) {
+            return bd;
+        }
+        try {
+            return new BigDecimal(String.valueOf(val));
+        } catch (NumberFormatException ex) {
+            return BigDecimal.ZERO;
+        }
+    }
+
+    Object findCaseInsensitive(Map<String, Object> map, String key) {
+        if (map.containsKey(key)) {
+            return map.get(key);
+        }
         for (Map.Entry<String, Object> e : map.entrySet()) {
             if (e.getKey().equalsIgnoreCase(key)) {
                 return e.getValue();
@@ -451,8 +896,29 @@ public class SafeQueryEngine {
         return null;
     }
 
-    /** KPI 单值卡片查询结果 */
-    public record KpiResult(String label, Object value, String format) {
+    record DateWindowPair(
+            String filterField,
+            LocalDate currentStart,
+            LocalDate currentEnd,
+            LocalDate prevStart,
+            LocalDate prevEnd
+    ) {
+    }
+
+    /** KPI 单值卡片查询结果（兼容无同环比与含同环比两种返回形式） */
+    public record KpiResult(
+            String label,
+            Object value,
+            String format,
+            String compareType,
+            Object previousValue,
+            Object delta,
+            BigDecimal growthRate
+    ) {
+        /** 构造基础 KPI 查询结果（无同环比对比字段） */
+        public KpiResult(String label, Object value, String format) {
+            this(label, value, format, null, null, null, null);
+        }
     }
 
     /** 折线图/柱状图单条数据序列 */
@@ -477,5 +943,14 @@ public class SafeQueryEngine {
 
     /** 报表表格查询结果 */
     public record TableResult(List<ColumnMeta> columns, List<Map<String, Object>> rows) {
+    }
+
+    /** 数据集在线试跑预览结果 */
+    public record DatasetPreviewResult(
+            String mode,
+            List<ColumnMeta> columns,
+            List<Map<String, Object>> rows,
+            List<KpiResult> kpis
+    ) {
     }
 }

@@ -1,5 +1,6 @@
 package io.vibeboot.core.bi.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.Setter;
@@ -8,15 +9,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 声明式 BI 看板与报表定义模型，对应 {@code *.dashboard.json} 与 {@code schemas/dashboard.schema.json}。
+ * 低代码 BI 看板定义模型，承载全局筛选器与 12 栅格组件编排配置。
  */
 @Getter
 @Setter
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class DashboardSpec {
-
-    /** JSON Schema 引用路径（仅用于编辑器提示） */
-    @JsonProperty("$schema")
-    private String schemaRef;
 
     /** 看板唯一编码 */
     private String code;
@@ -24,8 +22,14 @@ public class DashboardSpec {
     /** 看板显示标题 */
     private String title;
 
+    /** 看板业务说明 */
+    private String description;
+
     /** 访问该看板所需的权限码 */
     private String permission;
+
+    /** 看板主题模式（LIGHT 浅色标准 / DARK 深色大屏） */
+    private String theme = "LIGHT";
 
     /** 菜单注册配置 */
     private MenuConfig menu = new MenuConfig();
@@ -39,6 +43,7 @@ public class DashboardSpec {
     /** 看板菜单注册属性 */
     @Getter
     @Setter
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class MenuConfig {
         /** 父级菜单编码 */
         private String parent = "bi";
@@ -51,6 +56,7 @@ public class DashboardSpec {
     /** 顶部全局筛选器定义 */
     @Getter
     @Setter
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class GlobalFilterDef {
         /** 对应数据集中的筛选字段名 */
         private String field;
@@ -67,14 +73,18 @@ public class DashboardSpec {
     /** 看板组件网格尺寸 */
     @Getter
     @Setter
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class GridConfig {
         /** 12 栅格占用列数（1~12） */
         private int colSpan = 12;
+        /** 卡片高度（px，可选） */
+        private Integer height;
     }
 
     /** 单个可视化组件或报表定义 */
     @Getter
     @Setter
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class WidgetSpec {
         /** 组件唯一标识 */
         private String id;
@@ -88,6 +98,8 @@ public class DashboardSpec {
         private String dataset;
         /** 单指标编码（kpi / pie 使用） */
         private String metric;
+        /** 同环比对比类型（NONE / YOY / MOM / PREV_PERIOD，kpi 组件可选） */
+        private String compareType = "NONE";
         /** 单维度编码（pie 使用） */
         private String dimension;
         /** X 轴维度编码（line / bar 使用） */
