@@ -85,3 +85,69 @@ body,
 .status-dot--inactive {
   background-color: var(--vb-disabled);
 }
+
+/* 统一表格操作列中「编辑/设计」与「更多 v」下拉触发器的垂直居中对齐 */
+.el-table .cell > .el-dropdown {
+  vertical-align: middle;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+}
+
+/* 深色大屏模式下 Teleport 到 body 的 Element Plus 下拉/日期弹层主题适配 */
+.vb-bi-dark-popper.el-popper {
+  background: #0f172a !important;
+  border: 1px solid rgba(56, 189, 248, 0.35) !important;
+  color: #e2e8f0 !important;
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.65) !important;
+}
+
+.vb-bi-dark-popper .el-popper__arrow::before {
+  background: #0f172a !important;
+  border-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+.vb-bi-dark-popper .el-select-dropdown__item {
+  color: #e2e8f0;
+}
+
+.vb-bi-dark-popper .el-select-dropdown__item.is-hovering,
+.vb-bi-dark-popper .el-select-dropdown__item:hover {
+  background-color: #1e293b;
+  color: #f8fafc;
+}
+
+.vb-bi-dark-popper .el-select-dropdown__item.is-selected {
+  color: #38bdf8;
+  font-weight: 600;
+}
+
+.vb-bi-dark-popper .el-select-dropdown__empty {
+  color: #94a3b8;
+}
+
+.vb-bi-dark-popper.el-picker__popper,
+.vb-bi-dark-popper .el-picker-panel,
+.vb-bi-dark-popper .el-date-range-picker__content {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+.vb-bi-dark-popper .el-date-range-picker__content.is-left {
+  border-right-color: rgba(148, 163, 184, 0.2);
+}
+
+.vb-bi-dark-popper .el-date-table th,
+.vb-bi-dark-popper .el-picker-panel__icon-btn,
+.vb-bi-dark-popper .el-date-range-picker__header div {
+  color: #cbd5e1;
+}
+
+.vb-bi-dark-popper .el-date-table td.in-range .el-date-table-cell {
+  background-color: rgba(56, 189, 248, 0.16);
+}
+
+.vb-bi-dark-popper .el-date-table td.available:hover .el-date-table-cell__text {
+  color: #38bdf8;
+}

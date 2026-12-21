@@ -47,7 +47,7 @@
     </div>
 
     <el-table :data="rows" v-loading="loading" border stripe>
-      <el-table-column prop="code" label="看板编码" width="180" align="left" fixed="left" show-overflow-tooltip />
+      <el-table-column prop="code" label="看板编码" width="210" align="left" fixed="left" show-overflow-tooltip />
       <el-table-column prop="title" label="看板标题" min-width="200" align="left" show-overflow-tooltip />
       <el-table-column label="主题模式" width="110" align="center">
         <template #default="{ row }">
@@ -186,7 +186,12 @@
                 <div class="canvas-widget-header">
                   <span class="canvas-widget-title">{{ w.title }}</span>
                   <div class="canvas-widget-actions" @click.stop>
-                    <el-select v-model="w.grid.colSpan" size="small" style="width: 68px">
+                    <el-select
+                      v-model="w.grid.colSpan"
+                      size="small"
+                      :popper-class="form.theme === 'DARK' ? 'vb-bi-dark-popper' : ''"
+                      style="width: 68px"
+                    >
                       <el-option v-for="span in [3, 4, 5, 6, 7, 8, 12]" :key="span" :label="`${span}列`" :value="span" />
                     </el-select>
                     <el-dropdown trigger="click" @command="(cmd: string) => handleCanvasWidgetCmd(cmd, idx)">
@@ -1512,6 +1517,43 @@ onMounted(loadData)
   background: rgba(15, 23, 42, 0.9);
   color: #e2e8f0;
   border-color: rgba(56, 189, 248, 0.2);
+}
+
+.canvas-dark :deep(.el-select__wrapper) {
+  background-color: rgba(30, 41, 59, 0.92);
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.35) inset;
+}
+
+.canvas-dark :deep(.el-select__selected-item),
+.canvas-dark :deep(.el-select__caret) {
+  color: #e2e8f0;
+}
+
+.canvas-dark :deep(.el-button.is-link) {
+  color: #cbd5e1;
+}
+
+.canvas-dark :deep(.el-button.is-link:hover) {
+  color: #38bdf8;
+}
+
+.canvas-dark .canvas-kpi-label {
+  color: #94a3b8;
+}
+
+.canvas-dark .canvas-placeholder {
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.72);
+}
+
+.canvas-dark .canvas-nested-chip {
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  background: rgba(30, 41, 59, 0.55);
+}
+
+.canvas-dark :deep(.el-empty__description p) {
+  color: #94a3b8;
 }
 
 .canvas-widget.is-selected {

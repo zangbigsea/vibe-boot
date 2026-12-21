@@ -7,7 +7,7 @@
           <div class="guide-badge">VibeBoot Platform Guide</div>
           <h2 class="guide-title">平台定位与开发说明</h2>
           <p class="guide-desc">
-            VibeBoot 是面向 AI 协作与中小团队的极简 Java 单体应用底座：将认证鉴权、行级数据权限、系统管理、声明式 BI 与自动化护栏沉淀在冻结的
+            VibeBoot 是面向 AI 协作与中小团队的极简 Java 单体应用底座：将认证鉴权、行级数据权限、系统管理、低代码 BI 与自动化护栏沉淀在冻结的
             <code>core/</code> 内，业务扩展统一落在 <code>modules/</code> 与配置文件中，让日常业务页面保持纯净，同时开发与验收有章可循。
           </p>
           <div class="tech-tags">
@@ -50,11 +50,11 @@
             <span class="cap-icon cap-icon--teal">
               <el-icon><DataAnalysis /></el-icon>
             </span>
-            <h3>声明式报表与 BI 分析</h3>
+            <h3>低代码报表与 BI 分析</h3>
           </div>
           <p class="cap-text">
-            通过 <code>*.dataset.yml</code> 与 <code>*.dashboard.json</code> 声明指标、维度和看板布局，后端以 JSqlParser AST
-            白名单防注入并继承数据权限，支持图表展示与流式 Excel 导出。
+            通过纯数据库低代码设计中心（数据集管理、报表管理与三栏 12 栅格看板设计器）在线建模、发布与版本回滚，后端以 JSqlParser AST
+            白名单防注入并自动注入行级数据权限，支持图表联动、下钻及流式 Excel / CSV 导出。
           </p>
         </el-card>
       </el-col>
@@ -111,9 +111,9 @@
             <div class="flow-item">
               <span class="flow-num">3</span>
               <div>
-                <div class="flow-heading">声明式扩展报表与分析看板</div>
+                <div class="flow-heading">在线构建报表与分析看板</div>
                 <div class="flow-body">
-                  新增统计报表只需编写 <code>*.dataset.yml</code> 与 <code>*.dashboard.json</code>，系统启动自动同步菜单与权限；也可在“BI 配置校验台”粘贴配置即时校验合法性。
+                  在「BI 设计中心」完成数据集建模（<code>/bi-design/datasets</code>）、独立报表配置（<code>/bi-design/reports</code>）与三栏 12 栅格看板编排（<code>/bi-design/dashboards</code>），发布后自动挂载至「数据分析」菜单并支持版本历史回滚。
                 </div>
               </div>
             </div>

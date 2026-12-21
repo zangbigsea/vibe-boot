@@ -106,6 +106,20 @@ function registerMenuRoutes(nodes: MenuNode[], overwrite = false) {
   }
 }
 
+const FALLBACK_ROUTE_NAME = 'FallbackRedirect'
+
+/** 确保根级兜底路由始终注册在路由表末尾，避免未知或失效路径导致白屏 */
+function ensureFallbackRoute() {
+  if (router.hasRoute(FALLBACK_ROUTE_NAME)) {
+    router.removeRoute(FALLBACK_ROUTE_NAME)
+  }
+  router.addRoute({
+    path: '/:pathMatch(.*)*',
+    name: FALLBACK_ROUTE_NAME,
+    redirect: '/'
+  })
+}
+
 router.beforeEach(async (to) => {
   const token = getToken()
   if (!token) {
@@ -132,6 +146,7 @@ router.beforeEach(async (to) => {
 
   if (!dynamicRoutesRegistered) {
     registerMenuRoutes(authStore.menus)
+    ensureFallbackRoute()
     dynamicRoutesRegistered = true
     return to.fullPath
   }
@@ -142,6 +157,7 @@ router.beforeEach(async (to) => {
 /** 菜单管理变更后同步更新动态路由表 */
 export function syncMenuRoutes(nodes: MenuNode[]) {
   registerMenuRoutes(nodes, true)
+  ensureFallbackRoute()
   dynamicRoutesRegistered = true
 }
 

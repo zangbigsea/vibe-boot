@@ -10,7 +10,7 @@
           v-model="query.keyword"
           placeholder="请输入菜单名称、编码或权限标识"
           clearable
-          style="width: 240px"
+          style="width: 270px"
           @keyup.enter="handleSearch"
         />
       </el-form-item>
@@ -97,7 +97,7 @@
             编辑
           </el-button>
           <el-dropdown trigger="click" @command="(cmd: string) => handleRowCommand(cmd, row)">
-            <el-button size="small" link type="primary" style="margin-left: 8px">
+            <el-button size="small" link type="primary">
               更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
             </el-button>
             <template #dropdown>
@@ -209,7 +209,7 @@
         <el-divider content-position="left">路由与权限</el-divider>
         <el-row :gutter="16">
           <el-col v-if="form.type !== 'BUTTON'" :span="12">
-            <el-form-item label="路由路径" prop="routePath">
+            <el-form-item label="路由路径" prop="routePath" :required="form.type === 'MENU'">
               <el-input v-model="form.routePath" placeholder="请输入路由路径（如 /system/depts）" maxlength="200" />
             </el-form-item>
           </el-col>
@@ -223,7 +223,7 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="权限标识" prop="permCode">
+            <el-form-item label="权限标识" prop="permCode" :required="form.type === 'BUTTON'">
               <el-input v-model="form.permCode" placeholder="请输入权限标识（如 system:dept:create）" maxlength="100" />
             </el-form-item>
           </el-col>
@@ -320,21 +320,37 @@ const form = reactive({
   visible: true
 })
 
-/** 动态校验规则：根据节点类型联动校验路由路径或权限标识 */
-const rules = computed<FormRules>(() => ({
+/** 稳定校验规则：通过 validator 按节点类型动态校验路由路径与权限标识 */
+const rules: FormRules = {
   type: [{ required: true, message: '请选择节点类型', trigger: 'change' }],
   parentId: [{ required: true, message: '请选择上级节点', trigger: 'change' }],
-  title: [{ required: true, message: '请输入节点名称', trigger: 'blur' }],
-  code: [{ required: true, message: '请输入唯一编码', trigger: 'blur' }],
-  routePath:
-    form.type === 'MENU'
-      ? [{ required: true, message: '请输入路由路径', trigger: 'blur' }]
-      : [],
-  permCode:
-    form.type === 'BUTTON'
-      ? [{ required: true, message: '请输入权限标识', trigger: 'blur' }]
-      : []
-}))
+  title: [{ required: true, whitespace: true, message: '请输入节点名称', trigger: 'blur' }],
+  code: [{ required: true, whitespace: true, message: '请输入唯一编码', trigger: 'blur' }],
+  routePath: [
+    {
+      validator: (_rule, value: string, callback) => {
+        if (form.type === 'MENU' && (!value || !value.trim())) {
+          callback(new Error('请输入路由路径'))
+          return
+        }
+        callback()
+      },
+      trigger: 'blur'
+    }
+  ],
+  permCode: [
+    {
+      validator: (_rule, value: string, callback) => {
+        if (form.type === 'BUTTON' && (!value || !value.trim())) {
+          callback(new Error('请输入权限标识'))
+          return
+        }
+        callback()
+      },
+      trigger: 'blur'
+    }
+  ]
+}
 
 /** 上级节点下拉选项树（过滤按钮节点，编辑时禁用自身及子孙节点） */
 const menuSelectOptions = computed<MenuSelectOption[]>(() => [
@@ -522,6 +538,8 @@ async function saveMenu() {
     dialogVisible.value = false
     await loadData()
     await refreshSessionMenus()
+  } catch {
+    return
   } finally {
     saving.value = false
   }
@@ -542,10 +560,14 @@ async function confirmDelete(row: MenuTreeNode) {
   } catch {
     return
   }
-  await systemApi.deleteMenu(row.id)
-  uiNotify.success('已删除')
-  await loadData()
-  await refreshSessionMenus()
+  try {
+    await systemApi.deleteMenu(row.id)
+    uiNotify.success('已删除')
+    await loadData()
+    await refreshSessionMenus()
+  } catch {
+    return
+  }
 }
 
 onMounted(loadData)

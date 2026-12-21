@@ -9,7 +9,7 @@
           <span class="meta-sep">·</span>
           <span>当前角色：{{ authStore.profile?.roles.join(' / ') || '-' }}</span>
           <span class="meta-sep">·</span>
-          <el-tag size="small" effect="dark" type="primary">数据范围：{{ dataScopeLabel }}</el-tag>
+          <el-tag size="small" class="hero-scope-tag">数据范围：{{ dataScopeLabel }}</el-tag>
         </div>
       </div>
       <div class="hero-actions">
@@ -29,11 +29,11 @@
           销售分析看板
         </el-button>
         <el-button
-          v-if="authStore.hasPerm('bi:studio:view')"
+          v-if="authStore.hasPerm('bi:dashboard:list')"
           icon="MagicStick"
-          @click="router.push('/bi/studio')"
+          @click="router.push('/bi-design/dashboards')"
         >
-          BI 校验台
+          BI 设计中心
         </el-button>
       </div>
     </section>
@@ -140,7 +140,7 @@
                 <el-icon><PieChart /></el-icon>
                 <span>订单状态占比</span>
               </div>
-              <el-tag size="small" type="info" effect="plain">实时统计</el-tag>
+              <el-tag size="small" type="primary" effect="light">实时统计</el-tag>
             </div>
           </template>
           <div v-loading="loadingCharts">
@@ -298,7 +298,7 @@ const shortcuts = computed(() => {
   const all = [
     { label: '示例订单', path: '/modules/sample', icon: 'Document', perm: 'sample:order:list' },
     { label: '销售看板', path: '/bi/view/sales_overview', icon: 'DataAnalysis', perm: 'bi:sales:view' },
-    { label: 'BI 校验台', path: '/bi/studio', icon: 'MagicStick', perm: 'bi:studio:view' },
+    { label: 'BI 设计中心', path: '/bi-design/dashboards', icon: 'MagicStick', perm: 'bi:dashboard:list' },
     { label: '用户管理', path: '/system/users', icon: 'User', perm: 'system:user:list' },
     { label: '角色权限', path: '/system/roles', icon: 'Avatar', perm: 'system:role:list' },
     { label: '数据字典', path: '/system/dicts', icon: 'Collection', perm: 'system:dict:list' }
@@ -415,6 +415,13 @@ onMounted(async () => {
 
 .meta-sep {
   opacity: 0.45;
+}
+
+.hero-scope-tag {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #f0f9ff;
+  font-weight: 600;
 }
 
 .hero-actions {

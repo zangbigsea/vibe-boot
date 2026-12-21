@@ -22,6 +22,7 @@
               v-else-if="f.type === 'select'"
               v-model="filterValues[f.field]"
               :placeholder="`请选择${f.label}`"
+              :popper-class="activeTheme === 'DARK' ? 'vb-bi-dark-popper' : ''"
               clearable
               style="width: 150px"
             >
@@ -40,6 +41,7 @@
               start-placeholder="开始日期"
               end-placeholder="结束日期"
               value-format="YYYY-MM-DD"
+              :popper-class="activeTheme === 'DARK' ? 'vb-bi-dark-popper' : ''"
               style="width: 245px"
             />
           </template>
@@ -50,7 +52,13 @@
       </div>
 
       <div class="toolbar-right">
-        <el-select v-model="refreshInterval" style="width: 120px" size="small" placeholder="自动刷新">
+        <el-select
+          v-model="refreshInterval"
+          :popper-class="activeTheme === 'DARK' ? 'vb-bi-dark-popper' : ''"
+          style="width: 120px"
+          size="small"
+          placeholder="自动刷新"
+        >
           <el-option label="关闭自动刷新" :value="0" />
           <el-option label="每 30 秒" :value="30" />
           <el-option label="每 1 分钟" :value="60" />

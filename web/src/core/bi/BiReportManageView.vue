@@ -53,7 +53,7 @@
     </div>
 
     <el-table :data="rows" v-loading="loading" border stripe>
-      <el-table-column prop="code" label="报表编码" width="180" align="left" fixed="left" show-overflow-tooltip />
+      <el-table-column prop="code" label="报表编码" width="230" align="left" fixed="left" show-overflow-tooltip />
       <el-table-column prop="title" label="报表标题" min-width="190" align="left" show-overflow-tooltip />
       <el-table-column prop="datasetCode" label="关联数据集" width="150" align="left" show-overflow-tooltip />
       <el-table-column label="报表类型" width="120" align="center">

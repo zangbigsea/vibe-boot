@@ -36,7 +36,7 @@
       </el-button>
     </div>
 
-    <el-table :data="rows" v-loading="loading" border stripe>
+    <el-table :data="rows" v-loading="loading" row-key="id" border stripe>
       <el-table-column prop="id" label="ID" width="70" align="center" />
       <el-table-column prop="username" label="用户名" width="130" align="left" />
       <el-table-column prop="nickname" label="昵称" width="140" align="left" />
@@ -47,9 +47,12 @@
       </el-table-column>
       <el-table-column label="角色" min-width="160" align="left">
         <template #default="{ row }">
-          <el-tag v-for="r in row.roleNames" :key="r" size="small" style="margin-right: 6px">
-            {{ r }}
-          </el-tag>
+          <div v-if="row.roleNames?.length" class="role-tag-list">
+            <el-tag v-for="r in row.roleNames" :key="r" size="small" disable-transitions>
+              {{ r }}
+            </el-tag>
+          </div>
+          <span v-else>-</span>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
@@ -102,10 +105,17 @@
       width="680px"
       :close-on-press-escape="true"
     >
-      <el-form :model="form" label-width="88px" label-position="left" require-asterisk-position="right">
+      <el-form
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        label-width="88px"
+        label-position="left"
+        require-asterisk-position="right"
+      >
         <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="用户名" required>
+            <el-form-item label="用户名" prop="username">
               <el-input
                 v-model="form.username"
                 :readonly="Boolean(editingId)"
@@ -114,17 +124,17 @@
             </el-form-item>
           </el-col>
           <el-col v-if="!editingId" :span="12">
-            <el-form-item label="初始密码" required>
-              <el-input v-model="form.password" type="password" show-password placeholder="请输入初始密码" />
+            <el-form-item label="初始密码" prop="password" required>
+              <el-input v-model="form.password" type="password" show-password placeholder="请输入初始密码（至少6位）" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="昵称" required>
+            <el-form-item label="昵称" prop="nickname">
               <el-input v-model="form.nickname" placeholder="请输入用户昵称" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="所属部门" required>
+            <el-form-item label="所属部门" prop="deptId">
               <el-select v-model="form.deptId" placeholder="请选择所属部门" style="width: 100%">
                 <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
               </el-select>
@@ -159,7 +169,8 @@
 /**
  * 系统用户管理页面：支持用户分页检索（默认 10 条/页）、新增、编辑、部门及角色分配与逻辑删除。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import type { FormInstance, FormRules } from 'element-plus'
 import { systemApi, type SysDept, type SysRole, type SysUser } from '../../api/system'
 import {
   ACTION_COL_WIDTH_DOUBLE,
@@ -181,6 +192,7 @@ const roles = ref<SysRole[]>([])
 const query = reactive({ page: DEFAULT_PAGE, size: DEFAULT_PAGE_SIZE, keyword: '', status: '' })
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
+const formRef = ref<FormInstance>()
 const form = reactive({
   username: '',
   password: '',
@@ -189,6 +201,30 @@ const form = reactive({
   roleIds: [] as number[],
   status: 'ACTIVE'
 })
+
+const rules: FormRules = {
+  username: [{ required: true, whitespace: true, message: '请输入用户名', trigger: 'blur' }],
+  password: [
+    {
+      validator: (_rule, value: string, callback) => {
+        if (!editingId.value) {
+          if (!value || !value.trim()) {
+            callback(new Error('请输入初始密码'))
+            return
+          }
+          if (value.length < 6) {
+            callback(new Error('初始密码至少 6 位'))
+            return
+          }
+        }
+        callback()
+      },
+      trigger: 'blur'
+    }
+  ],
+  nickname: [{ required: true, whitespace: true, message: '请输入昵称', trigger: 'blur' }],
+  deptId: [{ required: true, message: '请选择所属部门', trigger: 'change' }]
+}
 
 /** 部门 ID 到部门名称的映射表，用于列表回显 */
 const deptNameMap = computed(() => {
@@ -237,7 +273,7 @@ async function loadMeta() {
 }
 
 /** 打开新增用户弹窗 */
-function openCreate() {
+async function openCreate() {
   editingId.value = null
   Object.assign(form, {
     username: '',
@@ -248,10 +284,12 @@ function openCreate() {
     status: 'ACTIVE'
   })
   dialogVisible.value = true
+  await nextTick()
+  formRef.value?.clearValidate()
 }
 
 /** 打开编辑用户弹窗并回填原数据 */
-function openEdit(row: SysUser) {
+async function openEdit(row: SysUser) {
   editingId.value = row.id
   Object.assign(form, {
     username: row.username,
@@ -262,25 +300,36 @@ function openEdit(row: SysUser) {
     status: row.status
   })
   dialogVisible.value = true
+  await nextTick()
+  formRef.value?.clearValidate()
 }
 
 /** 提交新增或更新用户表单（保持当前分页页码） */
 async function saveUser() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+
   saving.value = true
   try {
     if (editingId.value) {
       await systemApi.updateUser(editingId.value, {
-        nickname: form.nickname,
+        nickname: form.nickname.trim(),
         deptId: form.deptId,
         roleIds: form.roleIds,
         status: form.status
       })
     } else {
-      await systemApi.createUser({ ...form })
+      await systemApi.createUser({
+        ...form,
+        username: form.username.trim(),
+        nickname: form.nickname.trim()
+      })
     }
     uiNotify.success('保存成功')
     dialogVisible.value = false
     await loadData()
+  } catch {
+    return
   } finally {
     saving.value = false
   }
@@ -288,9 +337,13 @@ async function saveUser() {
 
 /** 删除指定用户 */
 async function handleDelete(id: number) {
-  await systemApi.deleteUser(id)
-  uiNotify.success('已删除')
-  await loadData()
+  try {
+    await systemApi.deleteUser(id)
+    uiNotify.success('已删除')
+    await loadData()
+  } catch {
+    return
+  }
 }
 
 onMounted(async () => {
@@ -298,3 +351,12 @@ onMounted(async () => {
   await loadData()
 })
 </script>
+
+<style scoped>
+.role-tag-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+</style>

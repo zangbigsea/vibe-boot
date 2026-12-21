@@ -72,7 +72,7 @@
             编辑
           </el-button>
           <el-dropdown trigger="click" @command="(cmd: string) => handleRowCommand(cmd, row)">
-            <el-button size="small" link type="primary" style="margin-left: 8px">
+            <el-button size="small" link type="primary">
               更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
             </el-button>
             <template #dropdown>
@@ -334,6 +334,8 @@ async function saveDept() {
     uiNotify.success('保存成功')
     dialogVisible.value = false
     await loadData()
+  } catch {
+    return
   } finally {
     saving.value = false
   }
@@ -350,9 +352,13 @@ async function confirmDelete(row: DeptTreeNode) {
   } catch {
     return
   }
-  await systemApi.deleteDept(row.id)
-  uiNotify.success('已删除')
-  await loadData()
+  try {
+    await systemApi.deleteDept(row.id)
+    uiNotify.success('已删除')
+    await loadData()
+  } catch {
+    return
+  }
 }
 
 onMounted(async () => {
