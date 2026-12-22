@@ -38,6 +38,18 @@
       <el-button v-perm="'sample:order:create'" size="small" type="primary" icon="Plus" @click="openCreate">
         新增订单
       </el-button>
+      <el-button v-perm="'sample:order:create'" size="small" icon="Upload" @click="openImportDialog">
+        导入 Excel
+      </el-button>
+      <el-button
+        v-perm="'sample:order:list'"
+        size="small"
+        icon="Download"
+        :loading="exporting"
+        @click="handleExport"
+      >
+        导出 Excel
+      </el-button>
     </div>
 
     <el-table :data="rows" v-loading="loading" border stripe>
@@ -163,6 +175,50 @@
         <el-button type="primary" :loading="saving" @click="saveOrder">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 批量导入 Excel 弹窗 -->
+    <el-dialog v-model="importVisible" title="批量导入示例订单" width="620px" :close-on-press-escape="true">
+      <div style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px">
+        <span style="font-size: 13px; color: #475569">请先下载标准模板，按必填要求填写后上传 .xlsx 文件</span>
+        <el-button size="small" icon="Download" :loading="downloadingTpl" @click="handleDownloadTemplate">
+          下载导入模板
+        </el-button>
+      </div>
+      <el-upload
+        drag
+        :show-file-list="false"
+        accept=".xlsx"
+        :http-request="handleImportUpload"
+        :disabled="importing"
+      >
+        <el-icon style="font-size: 32px; color: #64748b"><UploadFilled /></el-icon>
+        <div class="el-upload__text">将 .xlsx 文件拖到此处，或 <em>点击选择文件</em></div>
+      </el-upload>
+
+      <div v-if="importResult" style="margin-top: 16px">
+        <el-alert
+          :type="importResult.failureCount === 0 ? 'success' : 'warning'"
+          :closable="false"
+          show-icon
+          :title="`共解析 ${importResult.totalRows} 行，成功导入 ${importResult.successCount} 行，失败 ${importResult.failureCount} 行`"
+        />
+        <el-table
+          v-if="importResult.errors.length"
+          :data="importResult.errors"
+          border
+          size="small"
+          max-height="220"
+          style="margin-top: 10px"
+        >
+          <el-table-column prop="rowNum" label="Excel 行号" width="100" align="center" />
+          <el-table-column prop="message" label="失败原因" min-width="260" align="left" />
+        </el-table>
+      </div>
+
+      <template #footer>
+        <el-button @click="importVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -172,7 +228,7 @@
  * 严格遵循 docs/standards/UI-STANDARD.md：统一分页(10条/页)、查询/列表标题、列对齐与固定宽度、无冒号标签与状态圆点。
  */
 import { onMounted, reactive, ref } from 'vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import type { FormInstance, FormRules, UploadRequestOptions } from 'element-plus'
 import { systemApi, type SysDictData } from '@/core/api/system'
 import {
   ACTION_COL_WIDTH_DOUBLE,
@@ -183,10 +239,15 @@ import {
   PAGINATION_LAYOUT
 } from '@/core/constants/ui'
 import { uiNotify } from '@/core/utils/notify'
-import { sampleOrderApi, type SampleOrder } from './api'
+import { sampleOrderApi, type ExcelImportResult, type SampleOrder } from './api'
 
 const loading = ref(false)
 const saving = ref(false)
+const exporting = ref(false)
+const importVisible = ref(false)
+const importing = ref(false)
+const downloadingTpl = ref(false)
+const importResult = ref<ExcelImportResult | null>(null)
 const rows = ref<SampleOrder[]>([])
 const total = ref(0)
 const regionDict = ref<SysDictData[]>([])
@@ -313,6 +374,56 @@ async function handleDelete(id: number) {
   await sampleOrderApi.remove(id)
   uiNotify.success('已删除')
   await loadData()
+}
+
+/** 打开批量导入 Excel 弹窗 */
+function openImportDialog() {
+  importResult.value = null
+  importVisible.value = true
+}
+
+/** 下载示例订单导入模板 */
+async function handleDownloadTemplate() {
+  downloadingTpl.value = true
+  try {
+    await sampleOrderApi.downloadTemplate()
+  } finally {
+    downloadingTpl.value = false
+  }
+}
+
+/** 上传并解析示例订单 Excel */
+async function handleImportUpload(options: UploadRequestOptions) {
+  importing.value = true
+  try {
+    const res = await sampleOrderApi.importExcel(options.file)
+    importResult.value = res
+    if (res.successCount > 0) {
+      uiNotify.success(`成功导入 ${res.successCount} 条订单`)
+      query.page = DEFAULT_PAGE
+      await loadData()
+    } else {
+      uiNotify.warn('本次导入无成功记录，请查看失败原因')
+    }
+  } catch {
+    return
+  } finally {
+    importing.value = false
+  }
+}
+
+/** 按当前筛选条件导出 Excel */
+async function handleExport() {
+  exporting.value = true
+  try {
+    await sampleOrderApi.exportExcel({
+      keyword: query.keyword || undefined,
+      status: query.status || undefined,
+      region: query.region || undefined
+    })
+  } finally {
+    exporting.value = false
+  }
 }
 
 onMounted(async () => {

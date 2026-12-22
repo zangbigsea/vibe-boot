@@ -72,17 +72,26 @@
           <el-button v-perm="'system:user:update'" size="small" link type="primary" icon="Edit" @click="openEdit(row)">
             编辑
           </el-button>
-          <el-popconfirm
-            v-if="row.username !== 'admin'"
-            title="确定删除该用户？"
-            @confirm="handleDelete(row.id)"
-          >
-            <template #reference>
-              <el-button v-perm="'system:user:delete'" size="small" link type="danger" icon="Delete">
-                删除
-              </el-button>
+          <el-dropdown trigger="click" @command="(cmd: string) => handleRowCommand(cmd, row)">
+            <el-button size="small" link type="primary">
+              更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="resetPwd" :disabled="!authStore.hasPerm('system:user:update')">
+                  重置密码
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="row.username !== 'admin'"
+                  command="delete"
+                  divided
+                  :disabled="!authStore.hasPerm('system:user:delete')"
+                >
+                  <span style="color: #ef4444">删除</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
             </template>
-          </el-popconfirm>
+          </el-dropdown>
         </template>
       </el-table-column>
     </el-table>
@@ -162,6 +171,34 @@
         <el-button type="primary" :loading="saving" @click="saveUser">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 管理员重置用户密码弹窗 -->
+    <el-dialog v-model="resetPwdVisible" title="重置用户密码" width="460px" :close-on-press-escape="true">
+      <el-form
+        ref="resetPwdFormRef"
+        :model="resetPwdForm"
+        :rules="resetPwdRules"
+        label-width="84px"
+        label-position="left"
+        require-asterisk-position="right"
+      >
+        <el-form-item label="目标账号">
+          <el-input :model-value="resetTargetLabel" readonly />
+        </el-form-item>
+        <el-form-item label="新密码" prop="newPassword">
+          <el-input
+            v-model="resetPwdForm.newPassword"
+            type="password"
+            show-password
+            placeholder="请输入新密码（6-64位）"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="resetPwdVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="resettingPwd" @click="confirmResetPassword">确定重置</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -170,7 +207,7 @@
  * 系统用户管理页面：支持用户分页检索（默认 10 条/页）、新增、编辑、部门及角色分配与逻辑删除。
  */
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import { ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { systemApi, type SysDept, type SysRole, type SysUser } from '../../api/system'
 import {
   ACTION_COL_WIDTH_DOUBLE,
@@ -180,10 +217,24 @@ import {
   PAGE_SIZE_OPTIONS,
   PAGINATION_LAYOUT
 } from '../../constants/ui'
+import { useAuthStore } from '../../stores/auth'
 import { uiNotify } from '../../utils/notify'
 
+const authStore = useAuthStore()
 const loading = ref(false)
 const saving = ref(false)
+const resettingPwd = ref(false)
+const resetPwdVisible = ref(false)
+const resetTargetId = ref<number | null>(null)
+const resetTargetLabel = ref('')
+const resetPwdFormRef = ref<FormInstance>()
+const resetPwdForm = reactive({ newPassword: '' })
+const resetPwdRules: FormRules = {
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { min: 6, max: 64, message: '新密码长度须为 6-64 位', trigger: 'blur' }
+  ]
+}
 const rows = ref<SysUser[]>([])
 const total = ref(0)
 const depts = ref<SysDept[]>([])
@@ -332,6 +383,47 @@ async function saveUser() {
     return
   } finally {
     saving.value = false
+  }
+}
+
+/** 处理表格行内「更多」菜单操作 */
+async function handleRowCommand(cmd: string, row: SysUser) {
+  if (cmd === 'resetPwd') {
+    resetTargetId.value = row.id
+    resetTargetLabel.value = `${row.username}（${row.nickname}）`
+    resetPwdForm.newPassword = ''
+    resetPwdVisible.value = true
+    await nextTick()
+    resetPwdFormRef.value?.clearValidate()
+    return
+  }
+  if (cmd === 'delete') {
+    try {
+      await ElMessageBox.confirm(`确定删除用户「${row.username}」？`, '删除确认', {
+        type: 'warning',
+        confirmButtonText: '确定删除',
+        cancelButtonText: '取消'
+      })
+    } catch {
+      return
+    }
+    await handleDelete(row.id)
+  }
+}
+
+/** 确认重置指定用户密码 */
+async function confirmResetPassword() {
+  const valid = await resetPwdFormRef.value?.validate().catch(() => false)
+  if (!valid || !resetTargetId.value) return
+  resettingPwd.value = true
+  try {
+    await systemApi.resetUserPassword(resetTargetId.value, resetPwdForm.newPassword)
+    uiNotify.success('密码重置成功')
+    resetPwdVisible.value = false
+  } catch {
+    return
+  } finally {
+    resettingPwd.value = false
   }
 }
 

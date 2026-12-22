@@ -17,6 +17,7 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
@@ -226,7 +227,11 @@ public class SysUserController {
     }
 
     /** 重置密码请求参数 */
-    public record ResetPasswordReq(@NotBlank(message = "新密码不能为空") String newPassword) {
+    public record ResetPasswordReq(
+            @NotBlank(message = "新密码不能为空")
+            @Size(min = 6, max = 64, message = "新密码长度须为 6-64 位")
+            String newPassword
+    ) {
     }
 
     /** 用户列表/详情脱敏视图对象 */

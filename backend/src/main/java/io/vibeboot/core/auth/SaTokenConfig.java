@@ -50,6 +50,8 @@ public class SaTokenConfig implements WebMvcConfigurer {
                             "/swagger-ui/**",
                             "/swagger-ui.html",
                             "/h2-console/**",
+                            "/actuator/health",
+                            "/actuator/health/**",
                             "/error"
                     )
                     .check(r -> StpUtil.checkLogin());

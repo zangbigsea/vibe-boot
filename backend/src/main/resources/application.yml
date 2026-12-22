@@ -41,6 +41,22 @@ spring:
     # 全局统一日期时间输出格式（时区 Asia/Shanghai）
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
+  servlet:
+    multipart:
+      # 单文件上传大小上限
+      max-file-size: 10MB
+      # 单次请求总上传大小上限
+      max-request-size: 15MB
+
+# Actuator 健康探针配置（仅暴露 health 端点，屏蔽敏感明细）
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
 
 # Sa-Token 权限认证框架配置
 sa-token:
@@ -94,3 +110,24 @@ vibeboot:
       failure-limit: 5
       # 失败次数统计时间窗口（秒）
       failure-window-seconds: 300
+  # 统一安全文件存储配置（默认本地目录，支持环境变量覆盖）
+  file:
+    # 文件落盘根目录
+    base-dir: ${VIBEBOOT_FILE_DIR:./.data/uploads}
+    # 业务校验单文件最大字节数（10MB）
+    max-size-bytes: 10485760
+    # 允许上传的文件扩展名白名单（全小写）
+    allowed-extensions:
+      - png
+      - jpg
+      - jpeg
+      - gif
+      - webp
+      - pdf
+      - doc
+      - docx
+      - xls
+      - xlsx
+      - csv
+      - txt
+      - zip

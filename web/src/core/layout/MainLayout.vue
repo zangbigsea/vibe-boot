@@ -73,6 +73,8 @@
                 <el-dropdown-item disabled>
                   角色: {{ authStore.profile?.roles.join(', ') }}
                 </el-dropdown-item>
+                <el-dropdown-item divided command="profile">个人中心</el-dropdown-item>
+                <el-dropdown-item command="password">修改密码</el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -84,6 +86,67 @@
         <router-view />
       </el-main>
     </el-container>
+
+    <!-- 个人中心弹窗 -->
+    <el-dialog v-model="profileVisible" title="个人中心" width="520px" :close-on-press-escape="true">
+      <el-form
+        ref="profileFormRef"
+        :model="profileForm"
+        :rules="profileRules"
+        label-width="84px"
+        label-position="left"
+        require-asterisk-position="right"
+      >
+        <el-form-item label="登录账号">
+          <el-input :model-value="authStore.profile?.username || '-'" readonly />
+        </el-form-item>
+        <el-form-item label="所属角色">
+          <el-input :model-value="authStore.profile?.roles.join(' / ') || '-'" readonly />
+        </el-form-item>
+        <el-form-item label="数据范围">
+          <el-input :model-value="dataScopeLabel" readonly />
+        </el-form-item>
+        <el-form-item label="用户昵称" prop="nickname">
+          <el-input v-model="profileForm.nickname" placeholder="请输入用户昵称" maxlength="64" />
+        </el-form-item>
+        <el-form-item label="电子邮箱" prop="email">
+          <el-input v-model="profileForm.email" placeholder="请输入电子邮箱" maxlength="120" />
+        </el-form-item>
+        <el-form-item label="手机号码" prop="phone">
+          <el-input v-model="profileForm.phone" placeholder="请输入手机号码" maxlength="32" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="profileVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="savingProfile" @click="saveProfile">保存资料</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 修改密码弹窗 -->
+    <el-dialog v-model="pwdVisible" title="修改密码" width="480px" :close-on-press-escape="true">
+      <el-form
+        ref="pwdFormRef"
+        :model="pwdForm"
+        :rules="pwdRules"
+        label-width="88px"
+        label-position="left"
+        require-asterisk-position="right"
+      >
+        <el-form-item label="原密码" prop="oldPassword">
+          <el-input v-model="pwdForm.oldPassword" type="password" show-password placeholder="请输入当前登录密码" />
+        </el-form-item>
+        <el-form-item label="新密码" prop="newPassword">
+          <el-input v-model="pwdForm.newPassword" type="password" show-password placeholder="请输入新密码（6-64位）" />
+        </el-form-item>
+        <el-form-item label="确认密码" prop="confirmPassword">
+          <el-input v-model="pwdForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pwdVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="savingPwd" @click="savePassword">确认修改</el-button>
+      </template>
+    </el-dialog>
   </el-container>
 </template>
 
@@ -91,15 +154,55 @@
 /**
  * 系统主布局容器组件：包含可折叠动态菜单侧边栏、顶部用户信息栏与子页面路由出口。
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { FormInstance, FormRules } from 'element-plus'
+import { authApi } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 import { resetDynamicRoutes } from '../router'
+import { uiNotify } from '../utils/notify'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const collapsed = ref(false)
+const profileVisible = ref(false)
+const savingProfile = ref(false)
+const profileFormRef = ref<FormInstance>()
+const profileForm = reactive({ nickname: '', email: '', phone: '' })
+const profileRules: FormRules = {
+  nickname: [{ required: true, whitespace: true, message: '请输入用户昵称', trigger: 'blur' }],
+  email: [{ type: 'email', message: '邮箱格式不正确', trigger: 'blur' }]
+}
+
+const pwdVisible = ref(false)
+const savingPwd = ref(false)
+const pwdFormRef = ref<FormInstance>()
+const pwdForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
+const pwdRules: FormRules = {
+  oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { min: 6, max: 64, message: '新密码长度须为 6-64 位', trigger: 'blur' }
+  ],
+  confirmPassword: [
+    {
+      required: true,
+      validator: (_rule, value: string, callback) => {
+        if (!value) {
+          callback(new Error('请再次输入新密码'))
+          return
+        }
+        if (value !== pwdForm.newPassword) {
+          callback(new Error('两次输入的新密码不一致'))
+          return
+        }
+        callback()
+      },
+      trigger: 'blur'
+    }
+  ]
+}
 
 /** 数据权限范围编码到中文说明的映射 */
 const scopeMap: Record<string, string> = {
@@ -115,12 +218,68 @@ const dataScopeLabel = computed(() => {
   return scopeMap[s] || s
 })
 
-/** 处理右上角用户菜单操作（如退出登录） */
+/** 处理右上角用户菜单操作（个人中心、修改密码、退出登录） */
 async function handleCommand(cmd: string) {
+  if (cmd === 'profile') {
+    profileForm.nickname = authStore.profile?.nickname || ''
+    profileForm.email = authStore.profile?.email || ''
+    profileForm.phone = authStore.profile?.phone || ''
+    profileVisible.value = true
+    await nextTick()
+    profileFormRef.value?.clearValidate()
+    return
+  }
+  if (cmd === 'password') {
+    Object.assign(pwdForm, { oldPassword: '', newPassword: '', confirmPassword: '' })
+    pwdVisible.value = true
+    await nextTick()
+    pwdFormRef.value?.clearValidate()
+    return
+  }
   if (cmd === 'logout') {
     await authStore.logout()
     resetDynamicRoutes()
     router.replace('/login')
+  }
+}
+
+/** 保存当前登录用户个人资料并刷新会话信息 */
+async function saveProfile() {
+  const valid = await profileFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  savingProfile.value = true
+  try {
+    const updated = await authApi.updateProfile({
+      nickname: profileForm.nickname.trim(),
+      email: profileForm.email.trim() || undefined,
+      phone: profileForm.phone.trim() || undefined
+    })
+    authStore.profile = updated
+    uiNotify.success('个人资料已更新')
+    profileVisible.value = false
+  } catch {
+    return
+  } finally {
+    savingProfile.value = false
+  }
+}
+
+/** 修改当前登录用户密码 */
+async function savePassword() {
+  const valid = await pwdFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  savingPwd.value = true
+  try {
+    await authApi.changePassword({
+      oldPassword: pwdForm.oldPassword,
+      newPassword: pwdForm.newPassword
+    })
+    uiNotify.success('密码修改成功，请妥善保管新密码')
+    pwdVisible.value = false
+  } catch {
+    return
+  } finally {
+    savingPwd.value = false
   }
 }
 </script>

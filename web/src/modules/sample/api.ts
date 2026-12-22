@@ -1,6 +1,7 @@
 /**
  * 示例订单业务模块前端 API 封装。
  */
+import { downloadWithAuth } from '@/core/api/file'
 import { http, type PageResult } from '@/core/api/http'
 
 /** 示例销售订单记录类型 */
@@ -36,6 +37,14 @@ export interface SampleOrderQuery {
   region?: string
 }
 
+/** 通用 Excel 批量导入结果 */
+export interface ExcelImportResult {
+  totalRows: number
+  successCount: number
+  failureCount: number
+  errors: Array<{ rowNum: number; message: string }>
+}
+
 /** 示例订单接口集合 */
 export const sampleOrderApi = {
   /** 分页查询订单列表 */
@@ -53,5 +62,21 @@ export const sampleOrderApi = {
   /** 逻辑删除订单 */
   remove(id: number) {
     return http.delete<never, void>(`/api/sample/orders/${id}`)
+  },
+  /** 下载示例订单 Excel 导入模板 */
+  downloadTemplate() {
+    return downloadWithAuth('/api/sample/orders/import-template', '示例订单导入模板.xlsx')
+  },
+  /** 批量导入示例订单 Excel */
+  importExcel(file: File) {
+    const formData = new FormData()
+    formData.append('file', file)
+    return http.post<never, ExcelImportResult>('/api/sample/orders/import', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  /** 按筛选条件与数据权限导出 Excel */
+  exportExcel(params: { keyword?: string; status?: string; region?: string }) {
+    return downloadWithAuth('/api/sample/orders/export', '示例订单数据.xlsx', params)
   }
 }

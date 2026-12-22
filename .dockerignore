@@ -1,0 +1,11 @@
+.git
+.github
+.data
+.idea
+.vscode
+backend/target
+backend/.data
+web/node_modules
+web/dist
+*.log
+.env

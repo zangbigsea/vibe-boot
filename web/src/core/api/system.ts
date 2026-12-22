@@ -139,6 +139,10 @@ export const systemApi = {
   deleteUser(id: number) {
     return http.delete<never, void>(`/api/system/users/${id}`)
   },
+  /** 管理员重置用户密码 */
+  resetUserPassword(id: number, newPassword: string) {
+    return http.put<never, void>(`/api/system/users/${id}/reset-password`, { newPassword })
+  },
   /** 查询角色列表 */
   listRoles() {
     return http.get<never, SysRole[]>('/api/system/roles')

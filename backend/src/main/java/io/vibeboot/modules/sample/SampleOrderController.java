@@ -12,6 +12,9 @@ import io.vibeboot.core.common.ErrorCode;
 import io.vibeboot.core.common.PageConstants;
 import io.vibeboot.core.common.PageResult;
 import io.vibeboot.core.common.R;
+import io.vibeboot.core.excel.BusinessExcelService;
+import io.vibeboot.core.excel.ExcelColumn;
+import io.vibeboot.core.excel.ExcelImportResult;
 import io.vibeboot.core.system.audit.AuditLog;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Valid;
@@ -22,14 +25,18 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
+import java.time.format.DateTimeParseException;
+import java.util.*;
 
 /**
  * 示例销售订单业务控制器（黄金垂直切片范例）：
@@ -44,6 +51,31 @@ public class SampleOrderController {
     private final SampleOrderRepository repository;
     private final DataScopeSpecs dataScopeSpecs;
     private final CurrentUserService currentUserService;
+    private final BusinessExcelService excelService;
+
+    private static final List<ExcelColumn> EXCEL_COLUMNS = List.of(
+            new ExcelColumn("订单编号", "orderNo", 18, true, "ORD-2026-901"),
+            new ExcelColumn("客户名称", "customerName", 24, true, "示例科技股份有限公司"),
+            new ExcelColumn("所属大区", "region", 14, true, "华东"),
+            new ExcelColumn("订单金额", "amount", 16, true, "18800.00"),
+            new ExcelColumn("订单状态", "status", 14, true, "待处理"),
+            new ExcelColumn("下单日期", "orderDate", 16, true, "2026-12-22"),
+            new ExcelColumn("备注", "remark", 28, false, "模板导入样例行")
+    );
+
+    private static final Map<String, String> REGION_LABEL_MAP = Map.of(
+            "EAST", "华东",
+            "SOUTH", "华南",
+            "NORTH", "华北",
+            "WEST", "西部"
+    );
+
+    private static final Map<String, String> STATUS_LABEL_MAP = Map.of(
+            "PENDING", "待处理",
+            "CONFIRMED", "已确认",
+            "COMPLETED", "已完成",
+            "CANCELLED", "已取消"
+    );
 
     /**
      * 分页查询销售订单列表（默认每页 10 条，按业务下单日期及主键倒序，自动叠加行级数据权限）。
@@ -180,6 +212,196 @@ public class SampleOrderController {
         entity.setDeleted(true);
         repository.save(entity);
         return R.ok();
+    }
+
+    /**
+     * 下载示例销售订单 Excel 导入模板。
+     *
+     * @return .xlsx 模板文件流
+     */
+    @GetMapping(value = "/import-template", name = "下载示例订单导入模板")
+    @SaCheckPermission("sample:order:create")
+    @Operation(summary = "下载示例订单导入模板")
+    public ResponseEntity<byte[]> downloadTemplate() {
+        return excelService.exportTemplate("示例订单导入模板.xlsx", "示例订单", EXCEL_COLUMNS);
+    }
+
+    /**
+     * 按当前筛选条件及行级数据权限流式导出示例销售订单为 Excel 文件。
+     *
+     * @param keyword 订单编号或客户名称关键字
+     * @param status  订单状态筛选
+     * @param region  所属大区筛选
+     * @return .xlsx 数据文件流
+     */
+    @GetMapping(value = "/export", name = "导出示例订单")
+    @SaCheckPermission("sample:order:list")
+    @AuditLog("导出示例订单")
+    @Transactional(readOnly = true)
+    @Operation(summary = "按筛选条件与数据权限导出示例订单")
+    public ResponseEntity<byte[]> exportOrders(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String region
+    ) {
+        Specification<SampleOrderEntity> combined = Specification
+                .where(dataScopeSpecs.<SampleOrderEntity>forCurrentUser())
+                .and(buildFilterSpec(keyword, status, region));
+
+        List<SampleOrderEntity> entities = repository.findAll(
+                combined,
+                Sort.by(Sort.Order.desc("orderDate"), Sort.Order.desc("id"))
+        );
+
+        List<Map<String, Object>> rows = entities.stream().map(e -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("orderNo", e.getOrderNo());
+            m.put("customerName", e.getCustomerName());
+            m.put("region", REGION_LABEL_MAP.getOrDefault(e.getRegion(), e.getRegion()));
+            m.put("amount", e.getAmount());
+            m.put("status", STATUS_LABEL_MAP.getOrDefault(e.getStatus(), e.getStatus()));
+            m.put("orderDate", e.getOrderDate());
+            m.put("remark", e.getRemark() != null ? e.getRemark() : "");
+            return m;
+        }).toList();
+
+        return excelService.exportRows("示例订单数据.xlsx", "示例订单", EXCEL_COLUMNS, rows);
+    }
+
+    /**
+     * 批量导入示例销售订单 Excel（逐行校验并返回成功数与行号错误明细）。
+     *
+     * @param file 上传的 .xlsx 文件
+     * @return 批量导入结果统计与错误明细
+     */
+    @PostMapping(value = "/import", name = "批量导入示例订单", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @SaCheckPermission("sample:order:create")
+    @AuditLog("批量导入示例订单")
+    @Transactional(rollbackFor = Exception.class)
+    @Operation(summary = "批量导入示例订单")
+    public R<ExcelImportResult> importOrders(@RequestPart("file") MultipartFile file) {
+        List<BusinessExcelService.ParsedExcelRow> parsedRows =
+                excelService.readRows(file, BusinessExcelService.DEFAULT_MAX_IMPORT_ROWS);
+
+        CurrentUser user = currentUserService.getCurrentUser();
+        Set<String> seenOrderNos = new HashSet<>();
+        List<ExcelImportResult.RowError> errors = new ArrayList<>();
+        List<SampleOrderEntity> toSave = new ArrayList<>();
+
+        for (BusinessExcelService.ParsedExcelRow row : parsedRows) {
+            Map<String, String> v = row.values();
+            String orderNo = v.getOrDefault("订单编号", "").trim();
+            String customerName = v.getOrDefault("客户名称", "").trim();
+            String regionRaw = v.getOrDefault("所属大区", "").trim();
+            String amountRaw = v.getOrDefault("订单金额", "").trim();
+            String statusRaw = v.getOrDefault("订单状态", "").trim();
+            String dateRaw = v.getOrDefault("下单日期", "").trim();
+            String remark = v.getOrDefault("备注", "").trim();
+
+            if (orderNo.isEmpty()) {
+                errors.add(new ExcelImportResult.RowError(row.rowNum(), "订单编号不能为空"));
+                continue;
+            }
+            if (!seenOrderNos.add(orderNo)) {
+                errors.add(new ExcelImportResult.RowError(row.rowNum(), "文件内订单编号重复：" + orderNo));
+                continue;
+            }
+            if (repository.existsByOrderNo(orderNo)) {
+                errors.add(new ExcelImportResult.RowError(row.rowNum(), "订单编号已存在：" + orderNo));
+                continue;
+            }
+            if (customerName.isEmpty()) {
+                errors.add(new ExcelImportResult.RowError(row.rowNum(), "客户名称不能为空"));
+                continue;
+            }
+
+            String regionCode = resolveDictCode(regionRaw, REGION_LABEL_MAP);
+            if (regionCode == null) {
+                errors.add(new ExcelImportResult.RowError(row.rowNum(), "不支持的所属大区：" + regionRaw));
+                continue;
+            }
+
+            BigDecimal amount;
+            try {
+                amount = new BigDecimal(amountRaw.replace(",", "").replace("¥", "").trim());
+                if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new NumberFormatException("must be positive");
+                }
+            } catch (Exception e) {
+                errors.add(new ExcelImportResult.RowError(row.rowNum(), "订单金额须为大于 0 的数字：" + amountRaw));
+                continue;
+            }
+
+            String statusCode = statusRaw.isEmpty() ? "PENDING" : resolveDictCode(statusRaw, STATUS_LABEL_MAP);
+            if (statusCode == null) {
+                errors.add(new ExcelImportResult.RowError(row.rowNum(), "不支持的订单状态：" + statusRaw));
+                continue;
+            }
+
+            LocalDate orderDate;
+            try {
+                orderDate = LocalDate.parse(dateRaw);
+            } catch (DateTimeParseException e) {
+                errors.add(new ExcelImportResult.RowError(row.rowNum(), "下单日期格式须为 yyyy-MM-dd：" + dateRaw));
+                continue;
+            }
+
+            SampleOrderEntity entity = new SampleOrderEntity();
+            entity.setOrderNo(orderNo);
+            entity.setCustomerName(customerName);
+            entity.setRegion(regionCode);
+            entity.setAmount(amount);
+            entity.setStatus(statusCode);
+            entity.setOrderDate(orderDate);
+            entity.setRemark(remark.isEmpty() ? null : remark);
+            entity.setDeptId(user.deptId());
+            entity.setOwnerId(user.userId());
+            toSave.add(entity);
+        }
+
+        if (!toSave.isEmpty()) {
+            repository.saveAll(toSave);
+        }
+
+        return R.ok(new ExcelImportResult(parsedRows.size(), toSave.size(), errors.size(), errors));
+    }
+
+    /** 构造复用的列表/导出筛选条件 */
+    private Specification<SampleOrderEntity> buildFilterSpec(String keyword, String status, String region) {
+        return (root, query, cb) -> {
+            List<Predicate> preds = new ArrayList<>();
+            if (StringUtils.hasText(keyword)) {
+                String like = "%" + keyword.trim() + "%";
+                preds.add(cb.or(
+                        cb.like(root.get("orderNo"), like),
+                        cb.like(root.get("customerName"), like)
+                ));
+            }
+            if (StringUtils.hasText(status)) {
+                preds.add(cb.equal(root.get("status"), status));
+            }
+            if (StringUtils.hasText(region)) {
+                preds.add(cb.equal(root.get("region"), region));
+            }
+            return cb.and(preds.toArray(new Predicate[0]));
+        };
+    }
+
+    /** 兼容字典编码与中文显示标签解析标准大写编码 */
+    private String resolveDictCode(String raw, Map<String, String> codeToLabel) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if (codeToLabel.containsKey(upper)) {
+            return upper;
+        }
+        for (Map.Entry<String, String> entry : codeToLabel.entrySet()) {
+            if (entry.getValue().equals(raw.trim())) {
+                return entry.getKey();
+            }
+        }
+        return null;
     }
 
     /**

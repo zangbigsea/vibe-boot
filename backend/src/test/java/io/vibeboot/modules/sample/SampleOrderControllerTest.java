@@ -2,15 +2,22 @@ package io.vibeboot.modules.sample;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.io.ByteArrayOutputStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -128,6 +135,93 @@ class SampleOrderControllerTest {
                         .header("Authorization", "Bearer " + demoToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(40300));
+    }
+
+    /**
+     * 验证示例订单 Excel 模板下载、混合合法/非法行批量导入（带行号错误明细）与流式导出。
+     */
+    @Test
+    void excelTemplateImportAndExportShouldWork() throws Exception {
+        String adminToken = login("admin", "admin123");
+
+        // 1. 下载模板
+        MvcResult tplRes = mockMvc.perform(get("/api/sample/orders/import-template")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type",
+                        org.hamcrest.Matchers.containsString("spreadsheetml.sheet")))
+                .andReturn();
+        assertThat(tplRes.getResponse().getContentAsByteArray()[0]).isEqualTo((byte) 'P');
+
+        // 2. 构造含 1 条合法行与 1 条非法行（金额为负）的导入工作簿
+        byte[] xlsxBytes;
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("示例订单");
+            Row header = sheet.createRow(0);
+            String[] headers = {"订单编号 *", "客户名称 *", "所属大区 *", "订单金额 *", "订单状态 *", "下单日期 *", "备注"};
+            for (int i = 0; i < headers.length; i++) {
+                header.createCell(i).setCellValue(headers[i]);
+            }
+            Row okRow = sheet.createRow(1);
+            okRow.createCell(0).setCellValue("ORD-IMP-001");
+            okRow.createCell(1).setCellValue("导入测试企业");
+            okRow.createCell(2).setCellValue("华东");
+            okRow.createCell(3).setCellValue(12500.50);
+            okRow.createCell(4).setCellValue("已确认");
+            okRow.createCell(5).setCellValue("2026-12-22");
+            okRow.createCell(6).setCellValue("批量导入测试");
+
+            Row badRow = sheet.createRow(2);
+            badRow.createCell(0).setCellValue("ORD-IMP-BAD");
+            badRow.createCell(1).setCellValue("错误金额企业");
+            badRow.createCell(2).setCellValue("华北");
+            badRow.createCell(3).setCellValue(-100);
+            badRow.createCell(4).setCellValue("待处理");
+            badRow.createCell(5).setCellValue("2026-12-22");
+
+            wb.write(out);
+            xlsxBytes = out.toByteArray();
+        }
+
+        MockMultipartFile uploadFile = new MockMultipartFile(
+                "file",
+                "orders.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                xlsxBytes
+        );
+
+        mockMvc.perform(multipart("/api/sample/orders/import")
+                        .file(uploadFile)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalRows").value(2))
+                .andExpect(jsonPath("$.data.successCount").value(1))
+                .andExpect(jsonPath("$.data.failureCount").value(1))
+                .andExpect(jsonPath("$.data.errors[0].rowNum").value(3));
+
+        // 3. 按筛选导出 .xlsx
+        MvcResult exportRes = mockMvc.perform(get("/api/sample/orders/export")
+                        .param("keyword", "ORD-IMP-001")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type",
+                        org.hamcrest.Matchers.containsString("spreadsheetml.sheet")))
+                .andReturn();
+        byte[] exported = exportRes.getResponse().getContentAsByteArray();
+        assertThat(exported[0]).isEqualTo((byte) 'P');
+        assertThat(exported[1]).isEqualTo((byte) 'K');
+
+        // 4. 清理导入测试记录
+        MvcResult findRes = mockMvc.perform(get("/api/sample/orders")
+                        .param("keyword", "ORD-IMP-001")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        long importedId = objectMapper.readTree(findRes.getResponse().getContentAsString())
+                .path("data").path("records").get(0).path("id").asLong();
+        mockMvc.perform(delete("/api/sample/orders/" + importedId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
     }
 
     /**

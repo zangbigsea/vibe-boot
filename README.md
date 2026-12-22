@@ -15,6 +15,11 @@
 5. **纯数据库低代码报表 & BI 分析引擎**：
    - 内置 **BI 设计中心**，提供「数据集管理」（`/bi-design/datasets`）、「报表管理」（`/bi-design/reports`）与「看板管理」（`/bi-design/dashboards`），支持在线表/字段元数据探测、安全只读 SQL、三栏 12 栅格可视化编排、浅色/深色大屏模式、跨组件联动筛选、带参下钻、版本发布回滚与流式 `.xlsx` / CSV 导出。
    - 后端 `BiSqlGuard` 与 `SafeQueryEngine` 基于 JSqlParser AST 强校验拦截非法 SQL 与敏感表，并在运行态自动注入行级 `@DataScope` 数据权限。
+6. **生产级底座套件（P0 已就绪）**：
+   - **个人中心与密码安全**：右上角个人菜单支持修改资料与原密校验改密；用户管理支持管理员重置密码。
+   - **统一安全文件服务**：内置 `core/file`（扩展名白名单、魔数签名校验、防路径穿越、UUID 命名、SHA-256 摘要、`nosniff` 流式下载）与通用上传组件 `VbFileUpload.vue` 及「文件管理」页面（`/system/files`）。
+   - **通用业务 Excel 导入/导出**：内置 `core/excel`（模板下载、带行号错误明细的批量导入、防公式注入流式导出），并在「示例订单管理」提供完整参考实现。
+   - **Docker 一键生产部署**：提供 `application-prod.yml`、`Actuator /actuator/health` 探针、`Dockerfile`、`web/Dockerfile`、`deploy/nginx.conf` 与 `docker-compose.yml`。
 
 ---
 
@@ -51,7 +56,21 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 | :--- | :--- | :--- | :--- |
 | `admin` | `admin123` | 超级管理员 (`SUPER_ADMIN`) | 全部数据 (`ALL`) |
 | `manager` | `manager123` | 部门经理 (`DEPT_MANAGER`) | 本部门及子部门 (`DEPT_AND_CHILD`) |
-| `demo` | `demo123` | 业务员 (`SALES_USER`) | 仅本人数据 (`SELF`) |
+| `demo` | `demo123` | 华东业务员 (`SALES_USER`) | 仅本人数据 (`SELF`) |
+| `alice` | `alice123` | 华南业务员 (`SALES_USER`) | 仅本人数据 (`SELF`) |
+| `bob` | `bob123` | 华北业务员 (`SALES_USER`) | 仅本人数据 (`SELF`) |
+| `charlie` | `charlie123` | 西部业务员 (`SALES_USER`) | 仅本人数据 (`SELF`) |
+| `analyst` | `analyst123` | 数据分析师 (`BI_ANALYST`) | 全部数据 (`ALL`) |
+
+### 生产环境 Docker Compose 部署
+
+```bash
+cp .env.example .env
+# 编辑 .env 修改数据库强密码与端口后启动
+docker compose up -d --build
+```
+
+服务包含 `mysql:8.0`（数据卷持久化）、`backend`（非 root JRE 17 镜像 + `/actuator/health` 探针）与 `web`（Nginx 静态托管 + `/api/` 反向代理）。
 
 ---
 

@@ -26,6 +26,8 @@ export interface UserProfile {
   roles: string[]
   permissions: string[]
   menus: MenuNode[]
+  email?: string
+  phone?: string
 }
 
 /** 登录接口响应数据 */
@@ -95,5 +97,13 @@ export const authApi = {
   /** 获取当前登录用户信息及动态菜单树 */
   me() {
     return http.get<never, UserProfile>('/api/auth/me')
+  },
+  /** 更新当前登录用户个人资料 */
+  updateProfile(data: { nickname: string; email?: string; phone?: string }) {
+    return http.put<never, UserProfile>('/api/auth/profile', data)
+  },
+  /** 修改当前登录用户密码 */
+  changePassword(data: { oldPassword: string; newPassword: string }) {
+    return http.put<never, void>('/api/auth/password', data)
   }
 }

@@ -121,6 +121,30 @@ CREATE TABLE sys_audit_log (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '操作发生时间'
 ) COMMENT = '系统操作审计日志表';
 
+CREATE TABLE sys_file (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '文件元数据主键ID',
+    original_name VARCHAR(255) NOT NULL COMMENT '清洗后的原始文件名',
+    stored_name VARCHAR(128) NOT NULL UNIQUE COMMENT '服务端UUID存储文件名',
+    relative_path VARCHAR(500) NOT NULL COMMENT '相对存储路径（如 2026/12/uuid.png）',
+    ext VARCHAR(32) NOT NULL COMMENT '小写文件扩展名（不含点）',
+    content_type VARCHAR(128) NOT NULL COMMENT 'MIME 类型',
+    size_bytes BIGINT NOT NULL COMMENT '文件大小（字节）',
+    sha256 VARCHAR(64) NOT NULL COMMENT '文件内容 SHA-256 摘要',
+    biz_type VARCHAR(64) DEFAULT 'general' COMMENT '业务归属分类（如 general/order/avatar）',
+    biz_id VARCHAR(64) COMMENT '关联业务记录ID',
+    storage_type VARCHAR(32) NOT NULL DEFAULT 'LOCAL' COMMENT '存储引擎类型（LOCAL/OSS/S3）',
+    uploader_id BIGINT COMMENT '上传人用户ID',
+    uploader_name VARCHAR(64) COMMENT '上传人显示名称',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '更新时间',
+    created_by BIGINT COMMENT '创建人用户ID',
+    updated_by BIGINT COMMENT '更新人用户ID',
+    deleted BOOLEAN NOT NULL DEFAULT FALSE COMMENT '逻辑删除标记（true已删除）'
+) COMMENT = '系统统一安全文件元数据表';
+
+CREATE INDEX idx_sys_file_biz ON sys_file (biz_type, biz_id);
+CREATE INDEX idx_sys_file_created ON sys_file (created_at);
+
 -- ============================================================================
 -- 第二部分：低代码 BI 平台表结构（数据集、报表、看板与发布版本快照）
 -- ============================================================================
@@ -258,7 +282,8 @@ INSERT INTO sys_menu (parent_id, code, title, type, route_path, component, icon,
     (2, 'system_depts', '部门管理', 'MENU', '/system/depts', 'core/views/system/DeptManageView', 'OfficeBuilding', 'system:dept:list', 3, TRUE),
     (2, 'system_menus', '菜单管理', 'MENU', '/system/menus', 'core/views/system/MenuManageView', 'Menu', 'system:menu:list', 4, TRUE),
     (2, 'system_dicts', '字典管理', 'MENU', '/system/dicts', 'core/views/system/DictManageView', 'Collection', 'system:dict:list', 5, TRUE),
-    (2, 'system_audit', '审计日志', 'MENU', '/system/audit-logs', 'core/views/system/AuditLogView', 'Tickets', 'system:audit:list', 6, TRUE);
+    (2, 'system_audit', '审计日志', 'MENU', '/system/audit-logs', 'core/views/system/AuditLogView', 'Tickets', 'system:audit:list', 7, TRUE),
+    (2, 'system_files', '文件管理', 'MENU', '/system/files', 'core/views/system/FileManageView', 'FolderOpened', 'system:file:list', 6, TRUE);
 
 INSERT INTO sys_menu (parent_id, code, title, type, route_path, component, icon, perm_code, order_no, visible) VALUES
     (3, 'system_user_create', '新增用户', 'BUTTON', NULL, NULL, NULL, 'system:user:create', 1, FALSE),
@@ -275,7 +300,9 @@ INSERT INTO sys_menu (parent_id, code, title, type, route_path, component, icon,
     (6, 'system_menu_delete', '删除菜单', 'BUTTON', NULL, NULL, NULL, 'system:menu:delete', 3, FALSE),
     (7, 'system_dict_create', '新增字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:create', 1, FALSE),
     (7, 'system_dict_update', '编辑字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:update', 2, FALSE),
-    (7, 'system_dict_delete', '删除字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:delete', 3, FALSE);
+    (7, 'system_dict_delete', '删除字典', 'BUTTON', NULL, NULL, NULL, 'system:dict:delete', 3, FALSE),
+    (9, 'system_file_upload', '上传文件', 'BUTTON', NULL, NULL, NULL, 'system:file:upload', 1, FALSE),
+    (9, 'system_file_delete', '删除文件', 'BUTTON', NULL, NULL, NULL, 'system:file:delete', 2, FALSE);
 
 -- 初始化数据字典类型（6 组）
 INSERT INTO sys_dict_type (code, name, status, remark) VALUES

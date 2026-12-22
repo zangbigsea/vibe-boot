@@ -7,6 +7,7 @@ import io.vibeboot.core.auth.captcha.LoginCaptchaService;
 import io.vibeboot.core.common.BizException;
 import io.vibeboot.core.common.ErrorCode;
 import io.vibeboot.core.common.R;
+import io.vibeboot.core.system.audit.AuditLog;
 import io.vibeboot.core.system.entity.SysMenu;
 import io.vibeboot.core.system.entity.SysUser;
 import io.vibeboot.core.system.repository.SysMenuRepository;
@@ -14,8 +15,10 @@ import io.vibeboot.core.system.repository.SysUserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -82,6 +85,7 @@ public class AuthController {
     @Operation(summary = "获取当前登录用户信息与菜单树")
     public R<UserProfileVO> me() {
         CurrentUser user = currentUserService.getCurrentUser();
+        SysUser entity = userRepository.findById(user.userId()).orElse(null);
         List<MenuNodeVO> menus = buildVisibleMenuTree(user);
         return R.ok(new UserProfileVO(
                 user.userId(),
@@ -91,8 +95,76 @@ public class AuthController {
                 user.dataScope().name(),
                 user.roleCodes(),
                 user.permissions(),
-                menus
+                menus,
+                entity != null ? entity.getEmail() : null,
+                entity != null ? entity.getPhone() : null
         ));
+    }
+
+    /**
+     * 更新当前登录用户的个人基础资料（昵称、邮箱、手机号）。
+     *
+     * @param req 个人资料更新请求
+     * @return 更新后的当前用户信息与菜单树
+     */
+    @PutMapping(value = "/profile", name = "更新个人资料")
+    @AuditLog("更新个人资料")
+    @Transactional(rollbackFor = Exception.class)
+    @Operation(summary = "更新当前登录用户个人资料")
+    public R<UserProfileVO> updateProfile(@Valid @RequestBody UpdateProfileReq req) {
+        CurrentUser current = currentUserService.getCurrentUser();
+        SysUser user = userRepository.findById(current.userId())
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "当前用户不存在"));
+        user.setNickname(req.nickname().trim());
+        user.setEmail(trimToNull(req.email()));
+        user.setPhone(trimToNull(req.phone()));
+        userRepository.save(user);
+        CurrentUser refreshed = currentUserService.loadByUserId(user.getId());
+        return R.ok(new UserProfileVO(
+                refreshed.userId(),
+                refreshed.username(),
+                refreshed.nickname(),
+                refreshed.deptId(),
+                refreshed.dataScope().name(),
+                refreshed.roleCodes(),
+                refreshed.permissions(),
+                buildVisibleMenuTree(refreshed),
+                user.getEmail(),
+                user.getPhone()
+        ));
+    }
+
+    /**
+     * 修改当前登录用户的登录密码（需校验原密码且新旧密码不得相同）。
+     *
+     * @param req 密码修改请求
+     * @return 空成功响应
+     */
+    @PutMapping(value = "/password", name = "修改当前用户密码")
+    @AuditLog("修改登录密码")
+    @Transactional(rollbackFor = Exception.class)
+    @Operation(summary = "修改当前登录用户密码")
+    public R<Void> changePassword(@Valid @RequestBody ChangePasswordReq req) {
+        CurrentUser current = currentUserService.getCurrentUser();
+        SysUser user = userRepository.findById(current.userId())
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "当前用户不存在"));
+        if (!passwordEncoder.matches(req.oldPassword(), user.getPasswordHash())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "原密码不正确");
+        }
+        if (passwordEncoder.matches(req.newPassword(), user.getPasswordHash())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "新密码不能与原密码相同");
+        }
+        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        userRepository.save(user);
+        return R.ok();
+    }
+
+    /** 将空白字符串归一化为 null */
+    private String trimToNull(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return raw.trim();
     }
 
     /**
@@ -191,6 +263,21 @@ public class AuthController {
     ) {
     }
 
+    /** 个人资料更新请求参数 */
+    public record UpdateProfileReq(
+            @NotBlank(message = "昵称不能为空") @Size(max = 64, message = "昵称长度不能超过 64 个字符") String nickname,
+            @Size(max = 120, message = "邮箱长度不能超过 120 个字符") String email,
+            @Size(max = 32, message = "手机号长度不能超过 32 个字符") String phone
+    ) {
+    }
+
+    /** 当前用户修改密码请求参数 */
+    public record ChangePasswordReq(
+            @NotBlank(message = "原密码不能为空") String oldPassword,
+            @NotBlank(message = "新密码不能为空") @Size(min = 6, max = 64, message = "新密码长度须为 6-64 位") String newPassword
+    ) {
+    }
+
     /** 当前登录用户完整信息 */
     public record UserProfileVO(
             Long userId,
@@ -200,7 +287,9 @@ public class AuthController {
             String dataScope,
             Set<String> roles,
             Set<String> permissions,
-            List<MenuNodeVO> menus
+            List<MenuNodeVO> menus,
+            String email,
+            String phone
     ) {
     }
 }
