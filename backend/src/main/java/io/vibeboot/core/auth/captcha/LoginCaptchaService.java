@@ -12,6 +12,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.vibeboot.core.common.BizException;
 import io.vibeboot.core.common.ErrorCode;
+import io.vibeboot.core.system.service.SysConfigService;
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
@@ -55,6 +56,7 @@ public class LoginCaptchaService {
 
     private final SecureRandom random = new SecureRandom();
     private final LoginCaptchaProperties properties;
+    private final SysConfigService sysConfigService;
     private final ImageCaptchaApplication application;
     private final ClasspathCaptchaBackgrounds backgroundProvider;
     private final List<String> activeTypes;
@@ -69,8 +71,9 @@ public class LoginCaptchaService {
      *
      * @param properties 验证码配置属性
      */
-    public LoginCaptchaService(LoginCaptchaProperties properties) {
+    public LoginCaptchaService(LoginCaptchaProperties properties, SysConfigService sysConfigService) {
         this.properties = properties;
+        this.sysConfigService = sysConfigService;
         this.activeTypes = resolveActiveTypes(properties.getTypes());
         this.backgroundProvider = new ClasspathCaptchaBackgrounds(new ProceduralCaptchaBackgrounds());
 
@@ -121,6 +124,9 @@ public class LoginCaptchaService {
      * @return 开启状态
      */
     public boolean isEnabled() {
+        if (properties.isRespectSysConfig()) {
+            return sysConfigService.getBoolean(SysConfigService.KEY_CAPTCHA_ENABLED, properties.isEnabled());
+        }
         return properties.isEnabled();
     }
 
@@ -151,7 +157,7 @@ public class LoginCaptchaService {
      * @return Tianai 验证码图像与挑战 ID
      */
     public ImageCaptchaVO generate(HttpServletRequest request, String forcedType) {
-        if (!properties.isEnabled()) {
+        if (!isEnabled()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "当前系统已关闭登录图像验证码");
         }
         String clientIp = resolveClientIp(request);
@@ -206,7 +212,7 @@ public class LoginCaptchaService {
      * @return 校验结果（含挑战 ID 与授权凭证）
      */
     public CaptchaVerifyVO verify(HttpServletRequest request, String id, ImageCaptchaTrack track) {
-        if (!properties.isEnabled()) {
+        if (!isEnabled()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "当前系统已关闭登录图像验证码");
         }
         String clientIp = resolveClientIp(request);
@@ -248,7 +254,7 @@ public class LoginCaptchaService {
      * @param grantToken 前端提交的授权凭证
      */
     public void consumeGrantToken(HttpServletRequest request, String grantToken) {
-        if (!properties.isEnabled()) {
+        if (!isEnabled()) {
             return;
         }
         if (grantToken == null || !TOKEN_PATTERN.matcher(grantToken).matches()) {

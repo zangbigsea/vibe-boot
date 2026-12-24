@@ -24,6 +24,9 @@ public class LoginCaptchaProperties {
     /** 是否开启登录图像验证码（默认开启） */
     private boolean enabled = true;
 
+    /** 是否优先读取系统参数表 sys_config 中的 security.captcha.enabled（开发/生产默认 true，测试环境可置 false） */
+    private boolean respectSysConfig = true;
+
     /** 启用的行为验证码题型列表（支持 SLIDER / ROTATE / CONCAT / WORD_IMAGE_CLICK） */
     @NotEmpty
     private List<String> types = List.of("SLIDER", "ROTATE", "CONCAT", "WORD_IMAGE_CLICK");

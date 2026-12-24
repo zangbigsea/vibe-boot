@@ -55,7 +55,7 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="100" align="center">
+      <el-table-column label="状态" width="130" align="center">
         <template #default="{ row }">
           <span class="status-dot-wrap">
             <span
@@ -64,6 +64,13 @@
             />
             <span>{{ row.status === 'ACTIVE' ? '启用' : '停用' }}</span>
           </span>
+          <el-tooltip
+            v-if="row.locked"
+            :content="`登录失败锁定中，剩余约 ${Math.max(1, Math.ceil((row.lockRemainingSeconds || 0) / 60))} 分钟`"
+            placement="top"
+          >
+            <el-tag size="small" type="danger" effect="light" style="margin-left: 6px">已锁定</el-tag>
+          </el-tooltip>
         </template>
       </el-table-column>
       <el-table-column prop="createdAt" label="创建时间" :width="DATETIME_COL_WIDTH" align="center" />
@@ -80,6 +87,13 @@
               <el-dropdown-menu>
                 <el-dropdown-item command="resetPwd" :disabled="!authStore.hasPerm('system:user:update')">
                   重置密码
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="row.locked"
+                  command="unlock"
+                  :disabled="!authStore.hasPerm('system:user:update')"
+                >
+                  解除锁定
                 </el-dropdown-item>
                 <el-dropdown-item
                   v-if="row.username !== 'admin'"
@@ -395,6 +409,25 @@ async function handleRowCommand(cmd: string, row: SysUser) {
     resetPwdVisible.value = true
     await nextTick()
     resetPwdFormRef.value?.clearValidate()
+    return
+  }
+  if (cmd === 'unlock') {
+    try {
+      await ElMessageBox.confirm(`确定解除账号「${row.username}」的登录锁定？`, '解锁确认', {
+        type: 'warning',
+        confirmButtonText: '确定解锁',
+        cancelButtonText: '取消'
+      })
+    } catch {
+      return
+    }
+    try {
+      await systemApi.unlockUser(row.id)
+      uiNotify.success('账号已解除锁定')
+      await loadData()
+    } catch {
+      return
+    }
     return
   }
   if (cmd === 'delete') {

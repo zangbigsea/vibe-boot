@@ -15,6 +15,8 @@ export interface SysUser {
   roleIds: number[]
   roleNames: string[]
   createdAt: string
+  locked?: boolean
+  lockRemainingSeconds?: number
 }
 
 /** 系统角色信息 */
@@ -121,6 +123,31 @@ export interface SysAuditLog {
   createdAt: string
 }
 
+/** 系统动态参数配置项 */
+export interface SysConfig {
+  id: number
+  configKey: string
+  configName: string
+  configValue: string
+  valueType: string
+  configGroup: string
+  builtIn: boolean
+  isPublic: boolean
+  remark?: string
+  updatedAt?: string
+}
+
+/** 系统参数保存请求参数 */
+export interface ConfigSavePayload {
+  configKey: string
+  configName: string
+  configValue: string
+  valueType: string
+  configGroup: string
+  isPublic: boolean
+  remark?: string
+}
+
 /** 系统管理后台接口集合 */
 export const systemApi = {
   /** 分页查询用户 */
@@ -142,6 +169,10 @@ export const systemApi = {
   /** 管理员重置用户密码 */
   resetUserPassword(id: number, newPassword: string) {
     return http.put<never, void>(`/api/system/users/${id}/reset-password`, { newPassword })
+  },
+  /** 管理员解除用户登录锁定 */
+  unlockUser(id: number) {
+    return http.put<never, void>(`/api/system/users/${id}/unlock`)
   },
   /** 查询角色列表 */
   listRoles() {
@@ -230,5 +261,29 @@ export const systemApi = {
   /** 分页查询操作审计日志 */
   listAuditLogs(params: { page: number; size: number; keyword?: string }) {
     return http.get<never, PageResult<SysAuditLog>>('/api/system/audit-logs', { params })
+  },
+  /** 获取允许匿名访问的公开站点配置 */
+  getPublicConfigs() {
+    return http.get<never, Record<string, string>>('/api/system/configs/public', { silentError: true })
+  },
+  /** 分页查询系统参数配置 */
+  listConfigs(params: { page: number; size: number; keyword?: string; configGroup?: string }) {
+    return http.get<never, PageResult<SysConfig>>('/api/system/configs', { params })
+  },
+  /** 新增系统参数配置 */
+  createConfig(data: ConfigSavePayload) {
+    return http.post<never, SysConfig>('/api/system/configs', data)
+  },
+  /** 修改系统参数配置 */
+  updateConfig(id: number, data: ConfigSavePayload) {
+    return http.put<never, SysConfig>(`/api/system/configs/${id}`, data)
+  },
+  /** 删除自定义系统参数 */
+  deleteConfig(id: number) {
+    return http.delete<never, void>(`/api/system/configs/${id}`)
+  },
+  /** 手动刷新系统参数内存缓存 */
+  refreshConfigCache() {
+    return http.post<never, void>('/api/system/configs/refresh-cache')
   }
 }

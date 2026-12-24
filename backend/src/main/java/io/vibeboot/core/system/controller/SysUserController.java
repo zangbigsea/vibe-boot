@@ -3,6 +3,7 @@ package io.vibeboot.core.system.controller;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.vibeboot.core.auth.LoginLockoutService;
 import io.vibeboot.core.common.BizException;
 import io.vibeboot.core.common.ErrorCode;
 import io.vibeboot.core.common.PageConstants;
@@ -13,6 +14,7 @@ import io.vibeboot.core.system.entity.SysRole;
 import io.vibeboot.core.system.entity.SysUser;
 import io.vibeboot.core.system.repository.SysRoleRepository;
 import io.vibeboot.core.system.repository.SysUserRepository;
+import io.vibeboot.core.system.service.SysConfigService;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -41,6 +43,8 @@ public class SysUserController {
     private final SysUserRepository userRepository;
     private final SysRoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final LoginLockoutService loginLockoutService;
+    private final SysConfigService sysConfigService;
 
     /**
      * 分页查询用户列表，支持按用户名/昵称关键字与状态筛选。
@@ -93,6 +97,10 @@ public class SysUserController {
     public R<UserVO> create(@Valid @RequestBody UserCreateReq req) {
         if (userRepository.existsByUsername(req.username().trim())) {
             throw new BizException(ErrorCode.CONFLICT, "用户名已存在");
+        }
+        int minLen = sysConfigService.getPasswordMinLength();
+        if (req.password().length() < minLen) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "初始密码长度不能少于 " + minLen + " 位");
         }
         SysUser user = new SysUser();
         user.setUsername(req.username().trim());
@@ -147,10 +155,32 @@ public class SysUserController {
     @Transactional
     @Operation(summary = "重置用户密码")
     public R<Void> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordReq req) {
+        int minLen = sysConfigService.getPasswordMinLength();
+        if (req.newPassword().length() < minLen) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "新密码长度不能少于 " + minLen + " 位");
+        }
         SysUser user = userRepository.findById(id)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
         user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
         userRepository.save(user);
+        loginLockoutService.unlock(user.getUsername());
+        return R.ok();
+    }
+
+    /**
+     * 管理员手动解除指定用户的登录失败临时锁定状态。
+     *
+     * @param id 用户 ID
+     * @return 空成功响应
+     */
+    @PutMapping(value = "/{id}/unlock", name = "解除用户登录锁定")
+    @SaCheckPermission("system:user:update")
+    @AuditLog("解除用户登录锁定")
+    @Operation(summary = "解除用户登录锁定")
+    public R<Void> unlock(@PathVariable Long id) {
+        SysUser user = userRepository.findById(id)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
+        loginLockoutService.unlock(user.getUsername());
         return R.ok();
     }
 
@@ -198,8 +228,10 @@ public class SysUserController {
     private UserVO toVO(SysUser u) {
         List<Long> roleIds = u.getRoles().stream().map(SysRole::getId).toList();
         List<String> roleNames = u.getRoles().stream().map(SysRole::getName).toList();
+        long lockRemaining = loginLockoutService.getLockRemainingSeconds(u.getUsername());
         return new UserVO(u.getId(), u.getUsername(), u.getNickname(), u.getDeptId(),
-                u.getEmail(), u.getPhone(), u.getStatus(), roleIds, roleNames, u.getCreatedAt());
+                u.getEmail(), u.getPhone(), u.getStatus(), roleIds, roleNames, u.getCreatedAt(),
+                lockRemaining > 0, lockRemaining);
     }
 
     /** 新增用户请求参数 */
@@ -229,7 +261,7 @@ public class SysUserController {
     /** 重置密码请求参数 */
     public record ResetPasswordReq(
             @NotBlank(message = "新密码不能为空")
-            @Size(min = 6, max = 64, message = "新密码长度须为 6-64 位")
+            @Size(min = 4, max = 64, message = "新密码长度须为 4-64 位")
             String newPassword
     ) {
     }
@@ -245,7 +277,9 @@ public class SysUserController {
             String status,
             List<Long> roleIds,
             List<String> roleNames,
-            java.time.LocalDateTime createdAt
+            java.time.LocalDateTime createdAt,
+            boolean locked,
+            long lockRemainingSeconds
     ) {
     }
 }

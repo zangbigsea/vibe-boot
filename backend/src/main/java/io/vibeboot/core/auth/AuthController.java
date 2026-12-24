@@ -12,6 +12,7 @@ import io.vibeboot.core.system.entity.SysMenu;
 import io.vibeboot.core.system.entity.SysUser;
 import io.vibeboot.core.system.repository.SysMenuRepository;
 import io.vibeboot.core.system.repository.SysUserRepository;
+import io.vibeboot.core.system.service.SysConfigService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -37,9 +38,11 @@ public class AuthController {
     private final CurrentUserService currentUserService;
     private final PasswordEncoder passwordEncoder;
     private final LoginCaptchaService captchaService;
+    private final LoginLockoutService loginLockoutService;
+    private final SysConfigService sysConfigService;
 
     /**
-     * 账号密码登录接口：开启图像验证码时先消费单次授权凭证，再校验账号密码并签发 Sa-Token 会话令牌。
+     * 账号密码登录接口：开启图像验证码时先消费单次授权凭证，校验临时锁定状态与账号密码并签发 Sa-Token 会话令牌。
      *
      * @param req         登录请求参数
      * @param httpRequest HTTP 请求对象
@@ -50,14 +53,22 @@ public class AuthController {
     @Operation(summary = "账号密码登录")
     public R<LoginVO> login(@Valid @RequestBody LoginRequest req, HttpServletRequest httpRequest) {
         captchaService.consumeGrantToken(httpRequest, req.captchaToken());
-        SysUser user = userRepository.findWithRolesByUsername(req.username().trim())
-                .orElseThrow(() -> new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误"));
+        String username = req.username().trim();
+        loginLockoutService.assertNotLocked(username);
+
+        SysUser user = userRepository.findWithRolesByUsername(username).orElse(null);
+        if (user == null) {
+            String msg = loginLockoutService.recordFailure(username);
+            throw new BizException(ErrorCode.UNAUTHORIZED, msg);
+        }
         if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
             throw new BizException(ErrorCode.FORBIDDEN, "当前账号已被停用");
         }
         if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {
-            throw new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误");
+            String msg = loginLockoutService.recordFailure(username);
+            throw new BizException(ErrorCode.UNAUTHORIZED, msg);
         }
+        loginLockoutService.clearFailure(username);
         StpUtil.login(user.getId());
         String token = StpUtil.getTokenValue();
         CurrentUser currentUser = currentUserService.loadByUserId(user.getId());
@@ -148,6 +159,10 @@ public class AuthController {
         CurrentUser current = currentUserService.getCurrentUser();
         SysUser user = userRepository.findById(current.userId())
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "当前用户不存在"));
+        int minLen = sysConfigService.getPasswordMinLength();
+        if (req.newPassword().length() < minLen) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "新密码长度不能少于 " + minLen + " 位");
+        }
         if (!passwordEncoder.matches(req.oldPassword(), user.getPasswordHash())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "原密码不正确");
         }
@@ -274,7 +289,7 @@ public class AuthController {
     /** 当前用户修改密码请求参数 */
     public record ChangePasswordReq(
             @NotBlank(message = "原密码不能为空") String oldPassword,
-            @NotBlank(message = "新密码不能为空") @Size(min = 6, max = 64, message = "新密码长度须为 6-64 位") String newPassword
+            @NotBlank(message = "新密码不能为空") @Size(min = 4, max = 64, message = "新密码长度须为 4-64 位") String newPassword
     ) {
     }
 

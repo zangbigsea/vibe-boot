@@ -8,8 +8,8 @@
         <div class="login-brand">
           <span class="login-emblem">VB</span>
           <div>
-            <h1 class="login-title">VibeBoot</h1>
-            <p class="login-subtitle">账号登录</p>
+            <h1 class="login-title">{{ siteStore.title }}</h1>
+            <p class="login-subtitle">{{ siteStore.subtitle }}</p>
           </div>
         </div>
         <el-tag :type="captchaEnabled ? 'primary' : 'info'" effect="light" size="small" round>
@@ -98,10 +98,12 @@ import { authApi } from '../api/auth'
 import BehaviorCaptchaModal from '../components/BehaviorCaptchaModal.vue'
 import { resetDynamicRoutes } from '../router'
 import { useAuthStore } from '../stores/auth'
+import { useSiteStore } from '../stores/site'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const siteStore = useSiteStore()
 
 const formRef = ref<FormInstance>()
 const loading = ref(false)
@@ -182,7 +184,7 @@ async function executeLogin(captchaToken?: string) {
 }
 
 onMounted(async () => {
-  await loadCaptchaConfig()
+  await Promise.all([siteStore.load(), loadCaptchaConfig()])
 })
 </script>
 

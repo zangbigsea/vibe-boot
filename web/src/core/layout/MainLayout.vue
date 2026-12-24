@@ -5,8 +5,8 @@
       style="background: var(--vb-sidebar-bg); transition: width 0.2s; overflow-x: hidden"
     >
       <div class="brand">
-        <span class="brand-logo">VB</span>
-        <span v-if="!collapsed" class="brand-title">VibeBoot</span>
+        <span class="brand-logo">{{ brandInitials }}</span>
+        <span v-if="!collapsed" class="brand-title">{{ siteStore.title }}</span>
       </div>
       <el-menu
         :default-active="route.path"
@@ -154,17 +154,20 @@
 /**
  * 系统主布局容器组件：包含可折叠动态菜单侧边栏、顶部用户信息栏与子页面路由出口。
  */
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FormInstance, FormRules } from 'element-plus'
 import { authApi } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
+import { useSiteStore } from '../stores/site'
 import { resetDynamicRoutes } from '../router'
 import { uiNotify } from '../utils/notify'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const siteStore = useSiteStore()
+const brandInitials = computed(() => (siteStore.title || 'VB').slice(0, 2).toUpperCase())
 const collapsed = ref(false)
 const profileVisible = ref(false)
 const savingProfile = ref(false)
@@ -282,6 +285,10 @@ async function savePassword() {
     savingPwd.value = false
   }
 }
+
+onMounted(() => {
+  siteStore.load()
+})
 </script>
 
 <style scoped>

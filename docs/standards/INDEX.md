@@ -44,5 +44,5 @@
 3. **Entity 与 VO 严格分离**（`ArchitectureGuardrailTest`）：所有控制器方法入参和返回值（含泛型内部）严禁直接暴露 JPA `@Entity`。
 4. **控制层路由 `name` 属性必填**（`ArchitectureGuardrailTest`）：所有 `@RestController` 类与 HTTP 映射方法必须填写非空 `name`。
 5. **实体与表结构严格匹配**（Hibernate `ddl-auto: validate` + Flyway）：SQL 与 Java 实体字段不一致立即启动失败。
-6. **BI 配置 Schema 与 H2 试跑**（`BiSchemaGuardrailTest`）：所有 `*.dataset.yml` 与 `*.dashboard.json` 必须通过 JSON Schema 校验且在 H2 上真实查询成功。
+6. **低代码 BI 数据库配置与 H2 试跑**（`BiSchemaGuardrailTest`）：所有已启用的低代码数据集、已发布报表与看板配置必须在 H2 上真实试跑查询与导出成功。
 7. **前端类型安全检查**（`vue-tsc --noEmit` + `vite build`）：拦截所有 TS 类型漂移与打包错误。

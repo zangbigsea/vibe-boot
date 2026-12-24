@@ -46,6 +46,7 @@ public class SaTokenConfig implements WebMvcConfigurer {
                     .notMatch(
                             "/api/auth/login",
                             "/api/auth/captcha/**",
+                            "/api/system/configs/public",
                             "/v3/api-docs/**",
                             "/swagger-ui/**",
                             "/swagger-ui.html",

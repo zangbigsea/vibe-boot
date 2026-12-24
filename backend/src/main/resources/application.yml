@@ -92,6 +92,8 @@ vibeboot:
     captcha:
       # 登录行为图像验证码开关（true 开启 / false 关闭，支持环境变量 VIBEBOOT_CAPTCHA_ENABLED 覆盖）
       enabled: ${VIBEBOOT_CAPTCHA_ENABLED:true}
+      # 是否允许系统参数配置表（sys_config）实时覆盖验证码开关
+      respect-sys-config: true
       # 启用的随机题型列表（支持 SLIDER 滑块、ROTATE 旋转、CONCAT 拼接、WORD_IMAGE_CLICK 文字点选）
       types:
         - SLIDER

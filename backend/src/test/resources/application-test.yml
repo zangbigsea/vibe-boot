@@ -24,5 +24,6 @@ vibeboot:
   auth:
     captcha:
       enabled: false
+      respect-sys-config: false
   file:
     base-dir: ${java.io.tmpdir}/vibeboot-test-uploads
