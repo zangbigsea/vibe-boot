@@ -44,9 +44,15 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(NotLoginException.class)
     public ResponseEntity<R<Void>> handleNotLogin(NotLoginException ex) {
+        String message = switch (ex.getType()) {
+            case NotLoginException.KICK_OUT -> "您的会话已被管理员强制下线，请重新登录";
+            case NotLoginException.BE_REPLACED -> "您的账号已在其他终端登录，请重新登录";
+            case NotLoginException.TOKEN_TIMEOUT -> "登录凭证已过期，请重新登录";
+            default -> "未登录或登录已过期";
+        };
         return ResponseEntity
                 .status(HttpStatus.UNAUTHORIZED)
-                .body(R.fail(ErrorCode.UNAUTHORIZED, "未登录或登录已过期", ex.getMessage()));
+                .body(R.fail(ErrorCode.UNAUTHORIZED, message, ex.getMessage()));
     }
 
     /**

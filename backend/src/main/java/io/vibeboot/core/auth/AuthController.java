@@ -13,6 +13,7 @@ import io.vibeboot.core.system.entity.SysUser;
 import io.vibeboot.core.system.repository.SysMenuRepository;
 import io.vibeboot.core.system.repository.SysUserRepository;
 import io.vibeboot.core.system.service.SysConfigService;
+import io.vibeboot.core.system.service.SysLoginLogService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -40,9 +41,12 @@ public class AuthController {
     private final LoginCaptchaService captchaService;
     private final LoginLockoutService loginLockoutService;
     private final SysConfigService sysConfigService;
+    private final OnlineSessionService onlineSessionService;
+    private final SysLoginLogService loginLogService;
 
     /**
-     * 账号密码登录接口：开启图像验证码时先消费单次授权凭证，校验临时锁定状态与账号密码并签发 Sa-Token 会话令牌。
+     * 账号密码登录接口：开启图像验证码时先消费单次授权凭证，校验临时锁定状态与账号密码并签发 Sa-Token 会话令牌，
+     * 同时记录会话终端元数据与全链路登录安全日志。
      *
      * @param req         登录请求参数
      * @param httpRequest HTTP 请求对象
@@ -52,38 +56,75 @@ public class AuthController {
     @PostMapping(value = "/login", name = "账号密码登录")
     @Operation(summary = "账号密码登录")
     public R<LoginVO> login(@Valid @RequestBody LoginRequest req, HttpServletRequest httpRequest) {
-        captchaService.consumeGrantToken(httpRequest, req.captchaToken());
+        ClientRequestInfo clientInfo = ClientRequestInfo.from(httpRequest);
         String username = req.username().trim();
-        loginLockoutService.assertNotLocked(username);
+        try {
+            captchaService.consumeGrantToken(httpRequest, req.captchaToken());
+        } catch (BizException ex) {
+            loginLogService.record(null, username, SysLoginLogService.EVENT_LOGIN,
+                    SysLoginLogService.STATUS_FAILURE, clientInfo, ex.getMessage());
+            throw ex;
+        }
+        try {
+            loginLockoutService.assertNotLocked(username);
+        } catch (BizException ex) {
+            loginLogService.record(null, username, SysLoginLogService.EVENT_LOGIN,
+                    SysLoginLogService.STATUS_LOCKED, clientInfo, ex.getMessage());
+            throw ex;
+        }
 
         SysUser user = userRepository.findWithRolesByUsername(username).orElse(null);
         if (user == null) {
             String msg = loginLockoutService.recordFailure(username);
+            String status = loginLockoutService.isLocked(username)
+                    ? SysLoginLogService.STATUS_LOCKED
+                    : SysLoginLogService.STATUS_FAILURE;
+            loginLogService.record(null, username, SysLoginLogService.EVENT_LOGIN, status, clientInfo, msg);
             throw new BizException(ErrorCode.UNAUTHORIZED, msg);
         }
         if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
+            loginLogService.record(user.getId(), user.getUsername(), SysLoginLogService.EVENT_LOGIN,
+                    SysLoginLogService.STATUS_FAILURE, clientInfo, "当前账号已被停用");
             throw new BizException(ErrorCode.FORBIDDEN, "当前账号已被停用");
         }
         if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {
             String msg = loginLockoutService.recordFailure(username);
+            String status = loginLockoutService.isLocked(username)
+                    ? SysLoginLogService.STATUS_LOCKED
+                    : SysLoginLogService.STATUS_FAILURE;
+            loginLogService.record(user.getId(), user.getUsername(), SysLoginLogService.EVENT_LOGIN, status, clientInfo, msg);
             throw new BizException(ErrorCode.UNAUTHORIZED, msg);
         }
         loginLockoutService.clearFailure(username);
         StpUtil.login(user.getId());
+        onlineSessionService.bindCurrentSessionMetadata(user, clientInfo);
+        loginLogService.record(user.getId(), user.getUsername(), SysLoginLogService.EVENT_LOGIN,
+                SysLoginLogService.STATUS_SUCCESS, clientInfo, "登录成功");
         String token = StpUtil.getTokenValue();
         CurrentUser currentUser = currentUserService.loadByUserId(user.getId());
         return R.ok(new LoginVO(token, currentUser.userId(), currentUser.username(), currentUser.nickname()));
     }
 
     /**
-     * 退出当前登录会话。
+     * 退出当前登录会话并记录主动退出安全日志。
      *
+     * @param httpRequest HTTP 请求对象
      * @return 空成功响应
      */
     @PostMapping(value = "/logout", name = "退出登录")
     @Operation(summary = "退出登录")
-    public R<Void> logout() {
+    public R<Void> logout(HttpServletRequest httpRequest) {
+        Long userId = null;
+        String username = null;
+        if (StpUtil.isLogin()) {
+            userId = StpUtil.getLoginIdAsLong();
+            username = userRepository.findById(userId).map(SysUser::getUsername).orElse(String.valueOf(userId));
+        }
         StpUtil.logout();
+        if (username != null) {
+            loginLogService.record(userId, username, SysLoginLogService.EVENT_LOGOUT,
+                    SysLoginLogService.STATUS_SUCCESS, ClientRequestInfo.from(httpRequest), "主动退出登录");
+        }
         return R.ok();
     }
 

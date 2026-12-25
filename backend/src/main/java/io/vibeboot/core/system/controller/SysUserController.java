@@ -1,6 +1,7 @@
 package io.vibeboot.core.system.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.stp.StpUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vibeboot.core.auth.LoginLockoutService;
@@ -139,7 +140,11 @@ public class SysUserController {
         if (req.roleIds() != null) {
             user.setRoles(resolveRoles(req.roleIds()));
         }
-        return R.ok(toVO(userRepository.save(user)));
+        SysUser saved = userRepository.save(user);
+        if (StringUtils.hasText(req.status()) && !"ACTIVE".equalsIgnoreCase(req.status())) {
+            StpUtil.kickout(saved.getId());
+        }
+        return R.ok(toVO(saved));
     }
 
     /**
@@ -203,6 +208,7 @@ public class SysUserController {
         }
         user.setDeleted(true);
         userRepository.save(user);
+        StpUtil.kickout(user.getId());
         return R.ok();
     }
 

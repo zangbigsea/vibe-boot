@@ -123,6 +123,38 @@ export interface SysAuditLog {
   createdAt: string
 }
 
+/** 在线登录会话脱敏记录 */
+export interface SysOnlineSession {
+  sessionId: string
+  userId: number
+  username: string
+  nickname: string
+  deptId?: number
+  deptName?: string
+  ipAddress?: string
+  browser?: string
+  os?: string
+  tokenMasked: string
+  loginTime: string
+  timeoutSeconds: number
+  currentSession: boolean
+}
+
+/** 登录与会话安全日志记录 */
+export interface SysLoginLog {
+  id: number
+  userId?: number
+  username: string
+  eventType: string
+  status: string
+  ipAddress?: string
+  browser?: string
+  os?: string
+  userAgent?: string
+  message?: string
+  createdAt: string
+}
+
 /** 系统动态参数配置项 */
 export interface SysConfig {
   id: number
@@ -285,5 +317,29 @@ export const systemApi = {
   /** 手动刷新系统参数内存缓存 */
   refreshConfigCache() {
     return http.post<never, void>('/api/system/configs/refresh-cache')
+  },
+  /** 分页查询在线登录会话 */
+  listOnlineSessions(params: { page: number; size: number; keyword?: string }) {
+    return http.get<never, PageResult<SysOnlineSession>>('/api/system/sessions', { params })
+  },
+  /** 强制下线指定在线会话 */
+  kickoutSession(sessionId: string) {
+    return http.delete<never, void>(`/api/system/sessions/${encodeURIComponent(sessionId)}`)
+  },
+  /** 强制下线指定用户的全部在线会话 */
+  kickoutUserSessions(userId: number) {
+    return http.delete<never, void>(`/api/system/sessions/user/${userId}`)
+  },
+  /** 分页查询登录与会话安全日志 */
+  listLoginLogs(params: {
+    page: number
+    size: number
+    keyword?: string
+    status?: string
+    eventType?: string
+    startDate?: string
+    endDate?: string
+  }) {
+    return http.get<never, PageResult<SysLoginLog>>('/api/system/login-logs', { params })
   }
 }

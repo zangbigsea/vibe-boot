@@ -19,6 +19,8 @@
    - **个人中心与密码安全**：右上角个人菜单支持修改资料与原密校验改密；用户管理支持管理员重置密码。
    - **统一安全文件服务**：内置 `core/file`（扩展名白名单、魔数签名校验、防路径穿越、UUID 命名、SHA-256 摘要、`nosniff` 流式下载）与通用上传组件 `VbFileUpload.vue` 及「文件管理」页面（`/system/files`）。
    - **通用业务 Excel 导入/导出**：内置 `core/excel`（模板下载、带行号错误明细的批量导入、防公式注入流式导出），并在「示例订单管理」提供完整参考实现。
+   - **动态系统参数与登录锁定**：内置 `sys_config`（`/system/configs`），支持站点标题/副标题、行为验证码开关、密码最小长度、连续失败锁定阈值与时长实时生效，并在用户管理提供锁定状态徽章与一键解锁。
+   - **在线会话与登录安全日志**：内置「在线会话」（`/system/sessions`，脱敏令牌摘要、终端环境解析、防自踢与一键强制下线）及「登录日志」（`/system/login-logs`，覆盖登录成功/失败/锁定拦截/主动退出/强制下线全链路审计闭环）。
    - **Docker 一键生产部署**：提供 `application-prod.yml`、`Actuator /actuator/health` 探针、`Dockerfile`、`web/Dockerfile`、`deploy/nginx.conf` 与 `docker-compose.yml`。
 
 ---

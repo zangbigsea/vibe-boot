@@ -33,7 +33,13 @@
 1. `api.ts`：定义 TypeScript 类型并封装调用 `http`。
 2. `<Biz>View.vue`：使用 Element Plus 搭建筛选栏、表格、分页与新增/编辑弹窗，操作按钮使用 `v-perm` 指令控制。
 
-### 第 5 步：规范自查与验证闭环
+### 第 5 步：可复用底座能力速查（禁止重复造轮子）
+- **统一安全文件服务**：`io.vibeboot.core.file`（`/api/files/upload`、`/api/files/{id}/download`，支持 `bizType` / `bizId` 绑定、扩展名白名单、魔数校验、防路径穿越与 SHA-256 摘要）；前端直接复用 `web/src/core/components/VbFileUpload.vue` 与 `web/src/core/api/file.ts`。
+- **通用业务 Excel 导入/导出**：直接注入 `io.vibeboot.core.excel.BusinessExcelService`，配合 `ExcelColumn` 与 `ExcelImportResult` 实现模板导出、带行号错误明细的批量导入及防公式注入流式导出（完整范例见 `SampleOrderController`）。
+- **动态系统参数**：后端注入 `io.vibeboot.core.system.service.SysConfigService`（`getString` / `getInt` / `getBoolean`，带 Caffeine 缓存与类型校验）；前端站点展示信息读取 `useSiteStore`（`web/src/core/stores/site.ts`）。
+- **4 项基线集成测试**：参照 `backend/src/test/java/io/vibeboot/modules/sample/SampleOrderControllerTest.java`，为新模块补充 401（未登录）、CRUD（正常流）、403（越权）与 400（参数校验失败）测试。
+
+### 第 6 步：规范自查与验证闭环
 - **后端自查**：确认 Controller 返回专用 `*VO` 而非直接暴露 Entity、`size` 默认 `10` 且限制 `<= 100`、`@GetMapping` 等已填 `name` 属性、金额用 `BigDecimal`、日期用 `LocalDate`/`LocalDateTime`、类与方法均含中文 Javadoc。
 - **前端自查**：确认查询/表单/详情标签无冒号、默认每页 `10` 条且挡位 `[10, 20, 50, 100]`、定长/操作列居中、数值右对齐、文本左对齐、行内操作按钮不超过 2 个、无外部 CDN 引用。
 - 在仓库根目录执行 `powershell -ExecutionPolicy Bypass -File .\scripts\verify.ps1`。
