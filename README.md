@@ -1,5 +1,7 @@
 # VibeBoot — AI-Native Java 单体应用脚手架
 
+**简体中文** | [English](./README.en.md)
+
 面向 **Vibe Coding（AI 协作开发）** 与中小团队的轻量级 Java 单体脚手架：**零运维一键启动**、**底座冻结保护**、**4 文件垂直切片业务扩展**、**自动化架构护栏**。
 
 ---
