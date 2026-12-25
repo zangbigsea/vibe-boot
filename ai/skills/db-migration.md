@@ -4,7 +4,7 @@
 
 ## 铁律
 
-1. **禁止修改已执行过的历史 Flyway 文件**（如 `V1__core_init.sql`、`V2__sample_init.sql`、`V3__sys_config_init.sql`、`V4__login_log_and_session_menus.sql`），修改历史文件会导致 Flyway Checksum 校验失败无法启动。
+1. **禁止修改已执行过的历史 Flyway 文件**（如 `V1__core_init.sql`、`V2__sample_init.sql`），修改历史文件会导致 Flyway Checksum 校验失败无法启动。
 2. 每次结构变更必须新建递增版本脚本：`backend/src/main/resources/db/migration/V<N+1>__<meaningful_name>.sql`。
 3. 本项目启用了 `spring.jpa.hibernate.ddl-auto=validate`，**SQL 列名、类型与 Entity 字段必须严格匹配**。
 4. **表与字段注释强制要求**：新建或新增列时必须使用中文 `COMMENT '...'` 写明字段含义，建表语句末尾写明 `COMMENT = '...'`。
